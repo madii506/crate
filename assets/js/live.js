@@ -126,8 +126,17 @@
     return gtp;
   }
   const TF = { '1d': ['minute', 15, 96, 180e3], '7d': ['hour', 1, 168, 900e3], '30d': ['hour', 4, 180, 1800e3], '90d': ['day', 1, 90, 3600e3] };
+  // first choice: this site's own /api/candles, one cached answer with all twelve series (see api/candles.js)
+  const apiMemo = {};
+  function apiSeries(tf) {
+    const c = cget('api:' + tf, TF[tf][3]); if (c) return Promise.resolve(c);
+    if (!apiMemo[tf]) apiMemo[tf] = getJSON('/api/candles?tf=' + tf, { timeout: 65000 }, 1).then((j) => { if (!j || !j.series) throw new Error('no series'); cset('api:' + tf, j.series); return j.series; }).catch((e) => { setTimeout(() => { delete apiMemo[tf]; }, 30000); throw e; });
+    return apiMemo[tf];
+  }
   async function history(sym, tf = '7d', prio = false) {
     const key = 'h:' + sym + ':' + tf, spec = TF[tf]; const c = cget(key, spec[3]); if (c) return c;
+    try { const all = await apiSeries(tf); if (all[sym] && all[sym].length > 1) { cset(key, all[sym]); return all[sym]; } } catch (e) {}
+    // fallback: straight to GeckoTerminal from this browser, paced
     const pools = await gtPools(); const pool = pools[sym]; if (!pool) throw new Error('no Solana pool listed for ' + sym);
     const j = await gtFetch(`${GT}/pools/${pool}/ohlcv/${spec[0]}?aggregate=${spec[1]}&limit=${spec[2]}&currency=usd&token=${bySym[sym].mint}`, prio);
     const list = (j && j.data && j.data.attributes && j.data.attributes.ohlcv_list) || [];
