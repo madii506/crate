@@ -59,7 +59,13 @@
     for (const t of j || []) {
       const s = byMint[t.id]; if (!s) continue;
       const d = t.stats24h || {};
-      out[s.sym] = { holders: t.holderCount, vol: (d.buyVolume || 0) + (d.sellVolume || 0), trades: (d.numBuys || 0) + (d.numSells || 0), tokenMcap: t.mcap, verified: t.isVerified };
+      const h1 = t.stats1h || {}, h6 = t.stats6h || {}, m5 = t.stats5m || {};
+      out[s.sym] = {
+        holders: t.holderCount, vol: (d.buyVolume || 0) + (d.sellVolume || 0), trades: (d.numBuys || 0) + (d.numSells || 0), tokenMcap: t.mcap, verified: t.isVerified,
+        icon: t.icon, organic: t.organicScore, liq: t.liquidity, circ: t.circSupply, first: t.firstPool && t.firstPool.createdAt,
+        ch5m: m5.priceChange, ch1h: h1.priceChange, ch6h: h6.priceChange, ch24h: d.priceChange,
+        traders: d.numTraders, netBuyers: d.numNetBuyers, holderChange: d.holderChange, buyVol: d.buyVolume, sellVol: d.sellVolume, buys: d.numBuys, sells: d.numSells, organicBuyers: d.numOrganicBuyers
+      };
     }
     return out;
   }
@@ -69,6 +75,27 @@
     const v = await multiple(C.stocks.map((s) => s.badge));
     const out = {};
     C.stocks.forEach((s, i) => { out[s.sym] = !!(v[i] && v[i].owner === C.programs.dammV2); });
+    return out;
+  }
+
+  // ---- the twelve stock mints, read from Solana: the issuer's Token-2022 controls (pause, delegate, UI multiplier, hook) ----
+  async function mintExt() {
+    const v = await multiple(C.stocks.map((s) => s.mint), { encoding: 'jsonParsed' });
+    const out = {}; const now = Date.now() / 1000;
+    C.stocks.forEach((s, i) => {
+      const info = v[i] && v[i].data && v[i].data.parsed && v[i].data.parsed.info; if (!info) return;
+      const ex = Object.fromEntries((info.extensions || []).map((e) => [e.extension, e.state || {}]));
+      const sc = ex.scaledUiAmountConfig || null;
+      const mult = sc && sc.multiplier != null ? Number(sc.multiplier) : null, next = sc && sc.newMultiplier != null ? Number(sc.newMultiplier) : null, nextAt = sc && sc.newMultiplierEffectiveTimestamp != null ? Number(sc.newMultiplierEffectiveTimestamp) : null;
+      out[s.sym] = {
+        pausable: !!ex.pausableConfig, paused: ex.pausableConfig ? !!ex.pausableConfig.paused : null,
+        delegate: !!(ex.permanentDelegate && ex.permanentDelegate.delegate), mult, next, nextAt, eff: next != null && nextAt != null && now >= nextAt ? next : mult,
+        hasHook: !!ex.transferHook, hook: ex.transferHook ? ex.transferHook.programId || null : null, ct: !!ex.confidentialTransferMint,
+        name: ex.tokenMetadata ? ex.tokenMetadata.name : null, state: ex.defaultAccountState ? ex.defaultAccountState.accountState : null,
+        mintAuth: !!info.mintAuthority, freezeAuth: !!info.freezeAuthority, decimals: info.decimals,
+        supply: info.supply != null ? Number(info.supply) / 10 ** info.decimals : null, exts: (info.extensions || []).map((e) => e.extension)
+      };
+    });
     return out;
   }
 
@@ -177,5 +204,5 @@
     try { const j = await getJSON(C.api.tokens + C.ca); const t = (j || [])[0]; return t ? { usd: t.usdPrice, mcap: t.mcap, holders: t.holderCount, liq: t.liquidity, ch: t.stats24h && t.stats24h.priceChange } : null; } catch (e) { return null; }
   }
 
-  window.LIVE = { rpc, multiple, prices, stats, badges, mintInfo, pools, walletBalances, ledger, quote, cratePrice, bySym, byMint, getJSON };
+  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, bySym, byMint, getJSON };
 })();

@@ -44,11 +44,30 @@ function start(el, opts = {}) {
     g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(0, base - asc + h * 0.424, w, h * 0.065); g.restore();
   };
   const faceC = canvasTex((g, w, h) => { g.clearRect(0, 0, w, h); cutText(g, 'C', w / 2, h / 2, 330, '#FF5B1A', w); });
-  const tickerTex = (sym) => canvasTex((g, w, h) => {
-    g.fillStyle = ink ? '#16100C' : '#FF5B1A'; g.fillRect(0, 0, w, h);
-    const size = sym.length > 5 ? 118 : 138; cutText(g, sym, w / 2, h / 2 - 14, size, '#FFFFFF', w);
-    g.fillStyle = ink ? 'rgba(255,140,90,.9)' : 'rgba(255,255,255,.75)'; g.font = '600 34px "Inter Display", sans-serif'; g.textAlign = 'center'; g.fillText('xStock', w / 2, h - 74);
-  });
+  const drawFace = (g, w, h, sym, img) => {
+    g.globalCompositeOperation = 'source-over'; g.fillStyle = ink ? '#16100C' : '#FF5B1A'; g.fillRect(0, 0, w, h);
+    if (!img) {
+      const size = sym.length > 5 ? 118 : 138; cutText(g, sym, w / 2, h / 2 - 14, size, '#FFFFFF', w);
+      g.fillStyle = ink ? 'rgba(255,140,90,.9)' : 'rgba(255,255,255,.75)'; g.font = '600 34px "Inter Display", sans-serif'; g.textAlign = 'center'; g.fillText('xStock', w / 2, h - 74);
+      return;
+    }
+    // the stock's own token logo in a white disc, the ticker under it
+    const r = w * 0.25, cx = w / 2, cy = h * 0.4;
+    g.save(); g.beginPath(); g.arc(cx, cy, r + 10, 0, Math.PI * 2); g.fillStyle = '#FF5B1A'; g.fill(); g.restore();
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.clip(); g.drawImage(img, cx - r, cy - r, r * 2, r * 2); g.restore();
+    g.font = `400 ${sym.length > 5 ? 70 : 80}px "Archivo Black", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.fillText(sym, cx, h * 0.86);
+  };
+  const tickerTex = (sym) => {
+    const t = canvasTex((g, w, h) => drawFace(g, w, h, sym, null));
+    const C = window.CRATE;
+    if (ink && C && C.icons && C.icons[sym]) {
+      // same-origin logo (served through /icons), so the canvas stays clean for WebGL
+      const img = new Image();
+      img.onload = () => { try { const c = t.image; drawFace(c.getContext('2d'), c.width, c.height, sym, img); t.needsUpdate = true; } catch (e) {} };
+      img.src = C.iconLocal(C.icons[sym]);
+    }
+    return t;
+  };
 
   // ---------- the crate ----------
   const wood = new THREE.MeshStandardMaterial({ color: WOOD, roughness: 0.62, metalness: 0.02 });
