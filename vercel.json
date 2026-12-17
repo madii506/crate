@@ -1,5 +1,7 @@
 {
   "rewrites": [
-    { "source": "/((?!assets/|console\\.html|favicon|apple-touch|og\\.jpg).*)", "destination": "/index.html" }
+    { "source": "/icons/:file", "destination": "https://static.datapi.jup.ag/token-icons/:file" },
+    { "source": "/icons-b/:file", "destination": "https://xstocks-metadata.backed.fi/logos/tokens/:file" },
+    { "source": "/((?!assets/|icons|console\\.html|favicon|apple-touch|og\\.jpg).*)", "destination": "/index.html" }
   ]
 }

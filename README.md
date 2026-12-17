@@ -8,13 +8,13 @@ The site is a static app: no build step and no server code. Every live number is
 
 | Route | What it is |
 |---|---|
-| `/` | Home: hero carousel with the live 3D crate, ticker, the twelve pools, how the crate works, latest payouts, why the crate ($725B AI capex), inside the crate (chips, cloud, apps), and a right rail with the official coin, top/movers and today's race |
-| `/explore` | The crate: all twelve stocks, sortable and filterable (price, 24h, company value, holders, on-chain volume, Meteora badge, pool, locked, fees) |
+| `/` | Home: hero carousel with the live 3D crate (each stock's logo on its block), ticker, the twelve pools, live on Solana today (most traded, most holders, biggest moves), how the crate works, the launch tracker (every step checked on chain), latest payouts, why the crate ($725B AI capex), inside the crate, and a right rail with top/movers, today's race and the issuer status of all twelve stocks |
+| `/explore` | The crate: all twelve stocks in three views (Market, Holders, Pools), sortable and filterable: price, 1h, 24h, company value, value on Solana, liquidity, organic score, holders and their 24h change, traders, buy/sell flow, net buyers, Meteora badge, issuer status, pool, locked, fees |
 | `/trade` | Terminal: pair list, live chart per pair (Dexscreener, once the pool exists), pairs table, buy/sell panel with split buys |
-| `/stock/<SYM>` | One page per stock: live stats, its CRATE pool, payouts in that stock, why it's in the crate, proof, buy/sell panel |
+| `/stock/<SYM>` | One page per stock: 5m/1h/6h/24h moves, live stats, its CRATE pool, today's trading on Solana (traders, buys and sells, net buyers, buy/sell pressure, organic score), the token's Token-2022 extensions read from the chain (pause, UI multiplier, permanent delegate, transfer hook), payouts in that stock, proof, buy/sell panel |
 | `/payouts` | Every payout round from the public ledger, filter by stock, Everyone / My wallet, anatomy of a round |
 | `/payouts/mine` | Connect or paste any wallet: $CRATE bag, eligibility, share of supply, the twelve stocks it holds |
-| `/proof` | Coin authorities and supply, every pool account, locked share, fees and fee settings, all twelve Meteora badges, the payout engine tests, the ledger |
+| `/proof` | Coin authorities and supply, every pool account, locked share, fees and fee settings, all twelve Meteora badges, the issuer controls of all twelve stocks (live), the payout engine tests, the ledger |
 | `/updates` | What changed, newest first |
 | `/docs` | Everything, numbered, with three calculators (split buy, fees, payout simulator), under the hood, risks, questions |
 | `/console.html` | Operator console: claim links per pool, snapshot holders, plan a round per stock, sign and send it in batches (resumable) |
@@ -26,7 +26,7 @@ Search with `/`: stocks, tickers, mints, or any wallet address.
 | Path | What it is |
 |---|---|
 | `index.html` | The app shell: sidebar, top bar, status bar |
-| `vercel.json` | Sends every route to `index.html` (files and `/console.html` are served as they are) |
+| `vercel.json` | Serves the token logos through `/icons` (Jupiter's logo files, proxied so they load same-origin) and sends every route to `index.html` |
 | `assets/js/config.js` | **The only file you edit**: contract address, X link, operator wallet. The twelve stocks, mints and Meteora badge addresses are in it too |
 | `assets/js/app.js` | Router, live data store and every page |
 | `assets/js/live.js` | Live reads: Jupiter prices and token stats, Meteora badges, mint authorities, pools (Dexscreener + Meteora), wallet balances, payout ledger |
