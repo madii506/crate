@@ -1,0 +1,1 @@
+{ "name": "crate-test", "private": true, "scripts": { "test": "node payout.test.cjs" }, "dependencies": { "litesvm": "1.6.4", "@solana/web3.js": "1.98.4", "@solana/spl-token": "0.4.13", "@solana/kit": "*" } }
