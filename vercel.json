@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/((?!assets/|console\\.html|favicon|apple-touch|og\\.jpg).*)", "destination": "/index.html" }
+  ]
+}

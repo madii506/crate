@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CRATE</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0B0806">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.png" type="image/png" sizes="64x64">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/css/app.css">
+<style>
+  .con{max-width:900px;margin:0 auto}
+  .con .lead{margin-top:8px}
+  .blk{margin-top:14px;padding:18px 20px;border-radius:16px;background:var(--p1);border:1px solid var(--line)}
+  .blk h2{font-size:17px;font-weight:600;display:flex;gap:10px;align-items:center;margin-bottom:8px}
+  .blk h2 span{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--orS);color:var(--or);font:400 12px var(--disp)}
+  .blk p{color:var(--mu);font-size:13.5px;line-height:1.55}
+  .blk p b{color:var(--tx)}
+  .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 14px;font-size:13.5px;margin-top:8px}
+  .kv b{color:var(--mu);font-weight:600}
+  .kv span{min-width:0;overflow-wrap:anywhere}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .row input,.row select{height:40px;border-radius:10px;border:1px solid var(--line2);background:var(--bg);padding:0 12px;font-size:14px;min-width:0;flex:1 1 200px}
+  .row select option{color:#000}
+  .pools div{display:grid;grid-template-columns:70px 1fr auto;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+  .pools div:first-child{border-top:0}
+  .pools em{font-style:normal;color:var(--mu)}
+  .pools a,.log a{text-decoration:underline;text-underline-offset:3px}
+  .hold{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:12.5px;color:var(--mu)}
+  .hold b{color:var(--tx)}
+  .con .tbl{margin-top:12px;max-height:340px;overflow:auto;border-radius:12px;border:1px solid var(--line)}
+  .con .tbl div{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;padding:8px 12px;font-size:13px;border-top:1px solid var(--line)}
+  .con .tbl div:first-child{border-top:0;font-weight:600;color:var(--mu);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .log{margin-top:12px;max-height:260px;overflow:auto;font-size:13px;display:grid;gap:4px}
+  .muted{color:var(--mu)}.warn{color:#FFB089}.err{color:var(--dn)}
+  .top .ttl{font-weight:600;font-size:14.5px}
+  .top .ttl small{color:var(--mu);font-weight:500;margin-left:8px}
+  @media (max-width:640px){.pools div{grid-template-columns:60px 1fr}.pools em{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<aside class="side" aria-label="Pages">
+  <a class="logo xs" href="/" aria-label="CRATE home"><img src="/assets/img/mark-white.svg" alt=""></a>
+  <a class="ic" href="/" data-tip="Home" data-r="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></a>
+  <a class="ic" href="/explore" data-tip="The crate" data-r="explore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></a>
+  <a class="ic" href="/trade" data-tip="Terminal" data-r="trade"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a>
+  <a class="ic xs" href="/trade#buy" data-tip="Buy $CRATE" data-r="buy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></a>
+  <span class="sep"></span>
+  <a class="ic" href="/payouts" data-tip="Payouts" data-r="payouts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13M12 8S10.5 3 7.5 3.8 9 8 12 8zm0 0s1.5-5 4.5-4.2S15 8 12 8z"/></svg></a>
+  <a class="ic xs" href="/payouts/mine" data-tip="My payouts" data-r="mine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/></svg></a>
+  <a class="ic xs on" href="/console.html" data-tip="Operator console" data-r="console" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></a>
+  <a class="ic" href="/proof" data-tip="Proof" data-r="proof"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg></a>
+  <span class="sep"></span>
+  <a class="ic xs" href="/updates" data-tip="Updates" data-r="updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1zM17 9a4 4 0 0 1 0 6"/></svg></a>
+  <a class="ic" href="/docs" data-tip="Docs" data-r="docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v16H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 0 5.5 22H20"/></svg></a>
+  <a class="ic xs" href="/docs#questions" data-tip="Help" data-r="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></a>
+</aside>
+
+<header class="top">
+  <span class="ttl">Operator console<small class="hide-s">payout rounds, signed in your wallet</small></span>
+  <span class="sp"></span>
+  <a class="btn g" href="/">Back to the app</a>
+</header>
+
+<main class="main"><div class="con">
+  <h1 class="h1">Console</h1>
+  <p class="lead">For the operator wallet only. Claim each pool's fees on Meteora, then pay one stock at a time. Everything below is signed in your own wallet; this page never holds a key.</p>
+
+  <section class="blk">
+    <h2><span>0</span>Setup</h2>
+    <div class="kv"><b>$CRATE</b><span class="mono" id="cCa">—</span><b>Operator</b><span class="mono" id="cOp">—</span></div>
+    <div class="row"><button class="btn o" id="cConnect">Connect operator wallet</button></div>
+    <p id="cWho" style="margin-top:10px">Not connected.</p>
+    <div class="row"><input id="cRpc" placeholder="Your own RPC URL (optional: public RPCs can refuse the snapshot)" autocomplete="off"></div>
+  </section>
+
+  <section class="blk">
+    <h2><span>1</span>Claim fees on Meteora</h2>
+    <p>Each pool's locked position keeps earning. Open each pool, connect the operator wallet and claim: the fees arrive in the stock only (collect mode "quote only").</p>
+    <div class="pools" id="cPools" style="margin-top:10px"></div>
+  </section>
+
+  <section class="blk">
+    <h2><span>2</span>Snapshot holders</h2>
+    <p>Reads every $CRATE account. Pools, program accounts, the operator and bags under the minimum are left out when you plan.</p>
+    <div class="row"><button class="btn w" id="cSnap">Take snapshot</button><span id="cSnapInfo" class="muted">No snapshot yet.</span></div>
+  </section>
+
+  <section class="blk">
+    <h2><span>3</span>Plan a round</h2>
+    <div class="row"><select id="cAsset" aria-label="Stock"></select><input id="cAmt" type="number" min="0" step="any" placeholder="Amount of the stock to pay out"><input id="cRound" type="number" min="1" step="1" placeholder="Round no." style="flex:0 0 140px"></div>
+    <p id="cBal" class="muted" style="margin-top:10px">Connect to see the operator's balance.</p>
+    <div class="hold" id="cHold"></div>
+    <div class="row"><button class="btn w" id="cPlan">Show the split</button></div>
+    <div id="cPlanOut"></div>
+  </section>
+
+  <section class="blk">
+    <h2><span>4</span>Sign and send</h2>
+    <p>Signed in batches of 8, confirmed one by one. If anything stops, press again: it resumes where it stopped and nobody is paid twice.</p>
+    <div class="row"><button class="btn o" id="cPay" disabled>Sign and send</button></div>
+    <div class="log" id="cLog"></div>
+  </section>
+</div></main>
+
+<footer class="status" aria-label="Status">
+  <span class="live"><i class="dot"></i>Live</span>
+  <span class="hide-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>Solana mainnet</span>
+  <a href="/docs#locked" class="hide-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Liquidity locked</a>
+  <a href="/docs#pairing" class="hide-s hide-m">Pairing</a>
+  <a href="/docs#split-buys" class="hide-s hide-m">Split buys</a>
+  <a href="/docs#payouts">How payouts work</a>
+  <a href="/docs#fees" class="hide-s hide-m">Fees</a>
+  <span class="grow"></span>
+  <a href="/updates">Updates</a>
+  <a href="/proof">Proof</a>
+  <a href="/docs#risks">Risks</a>
+  <a href="/docs#questions" class="hide-s">Support</a>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/assets/vendor/web3.min.js"></script>
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/live.js"></script>
+<script src="/assets/js/wallet.js"></script>
+<script src="/assets/js/payout.js"></script>
+<script src="/assets/js/console.js"></script>
+</body>
+</html>
