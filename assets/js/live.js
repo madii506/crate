@@ -100,30 +100,36 @@
   }
 
   // ---- price history of each stock: its top Solana pool on GeckoTerminal, candles in USD ------------------------------
+  // GeckoTerminal's free API allows about 30 calls a minute per visitor, so calls go out one at a time, ~2 s apart,
+  // back off when refused, and every answer is kept in this browser (localStorage) so a second visit is instant.
   const GT = 'https://api.geckoterminal.com/api/v2/networks/solana';
-  const cget = (k, ttl) => { try { const v = JSON.parse(sessionStorage.getItem('crate:' + k) || 'null'); if (v && Date.now() - v.t < ttl) return v.d; } catch (e) {} return null; };
-  const cset = (k, d) => { try { sessionStorage.setItem('crate:' + k, JSON.stringify({ t: Date.now(), d })); } catch (e) {} };
+  const store = (() => { try { const k = '__crate_t'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { try { return sessionStorage; } catch (e2) { return null; } } })();
+  const cget = (k, ttl) => { try { const v = store && JSON.parse(store.getItem('crate:' + k) || 'null'); if (v && Date.now() - v.t < ttl) return v.d; } catch (e) {} return null; };
+  const cset = (k, d) => { try { store && store.setItem('crate:' + k, JSON.stringify({ t: Date.now(), d })); } catch (e) {} };
+  const gq = []; let gBusy = false, gGap = 0, gDone = 0;
+  function gtFetch(url, prio) { return new Promise((res, rej) => { const job = { url, res, rej, tries: 0 }; if (prio) gq.unshift(job); else gq.push(job); pump(); }); }
+  async function pump() {
+    if (gBusy || !gq.length) return; gBusy = true; const job = gq.shift();
+    try { const r = await fetch(job.url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) }); if (!r.ok) throw new Error('GeckoTerminal answered ' + r.status); job.res(await r.json()); gDone++; gGap = gDone < 4 ? 350 : 2100; }
+    catch (e) { job.tries++; if (job.tries < 4) { gq.unshift(job); gGap = 5000 * job.tries; } else { job.rej(e); gGap = 2100; } }
+    setTimeout(() => { gBusy = false; pump(); }, gGap);
+  }
+  const gtQueued = () => gq.length + (gBusy ? 1 : 0);
   let gtp = null;
   async function gtPools() {
-    const c = cget('gtpools', 6 * 3600e3); if (c) return c;
-    if (gtp) return gtp;
-    gtp = (async () => {
-      const j = await getJSON(`${GT}/tokens/multi/${C.stocks.map((s) => s.mint).join(',')}?include=top_pools`, { headers: { accept: 'application/json' } }, 3);
+    const c = cget('gtpools', 24 * 3600e3); if (c) return c;
+    if (!gtp) gtp = gtFetch(`${GT}/tokens/multi/${C.stocks.map((s) => s.mint).join(',')}?include=top_pools`, true).then((j) => {
       const out = {};
       for (const t of (j && j.data) || []) { const s = byMint[t.attributes && t.attributes.address]; const p = t.relationships && t.relationships.top_pools && t.relationships.top_pools.data && t.relationships.top_pools.data[0]; if (s && p) out[s.sym] = String(p.id).replace(/^solana_/, ''); }
       cset('gtpools', out); return out;
-    })();
-    try { return await gtp; } finally { gtp = null; }
+    }).finally(() => { gtp = null; });
+    return gtp;
   }
-  const TF = { '1d': ['minute', 15, 96, 120e3], '7d': ['hour', 1, 168, 600e3], '30d': ['hour', 4, 180, 1800e3], '90d': ['day', 1, 90, 3600e3] };
-  let gtQueue = Promise.resolve();
-  async function history(sym, tf = '7d') {
+  const TF = { '1d': ['minute', 15, 96, 180e3], '7d': ['hour', 1, 168, 900e3], '30d': ['hour', 4, 180, 1800e3], '90d': ['day', 1, 90, 3600e3] };
+  async function history(sym, tf = '7d', prio = false) {
     const key = 'h:' + sym + ':' + tf, spec = TF[tf]; const c = cget(key, spec[3]); if (c) return c;
     const pools = await gtPools(); const pool = pools[sym]; if (!pool) throw new Error('no Solana pool listed for ' + sym);
-    // one request at a time, a little apart: GeckoTerminal allows about 30 a minute
-    const run = gtQueue.then(() => getJSON(`${GT}/pools/${pool}/ohlcv/${spec[0]}?aggregate=${spec[1]}&limit=${spec[2]}&currency=usd&token=${bySym[sym].mint}`, { headers: { accept: 'application/json' } }, 3));
-    gtQueue = run.then(() => sleep(220), () => sleep(220));
-    const j = await run;
+    const j = await gtFetch(`${GT}/pools/${pool}/ohlcv/${spec[0]}?aggregate=${spec[1]}&limit=${spec[2]}&currency=usd&token=${bySym[sym].mint}`, prio);
     const list = (j && j.data && j.data.attributes && j.data.attributes.ohlcv_list) || [];
     const pts = list.map((x) => [x[0], x[4]]).filter((x) => x[1] > 0).reverse();
     cset(key, pts); return pts;
@@ -234,5 +240,5 @@
     try { const j = await getJSON(C.api.tokens + C.ca); const t = (j || [])[0]; return t ? { usd: t.usdPrice, mcap: t.mcap, holders: t.holderCount, liq: t.liquidity, ch: t.stats24h && t.stats24h.priceChange } : null; } catch (e) { return null; }
   }
 
-  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, gtPools, history, bySym, byMint, getJSON };
+  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, gtPools, history, gtQueued, bySym, byMint, getJSON };
 })();

@@ -72,10 +72,10 @@
   // ================= charts: real candles of each stock's top Solana pool (GeckoTerminal), drawn as SVG =================
   D.hist = {}; const histFail = {}, pendingH = new Set(), drawn = new Set();
   let emitT = 0; const emitSoon = () => { clearTimeout(emitT); emitT = setTimeout(emit, 180); };
-  function needHist(sym, tf = '7d') {
+  function needHist(sym, tf = '7d', prio = false) {
     const k = sym + ':' + tf; if (D.hist[k] || pendingH.has(k) || (histFail[k] && Date.now() - histFail[k] < 60000)) return;
     pendingH.add(k);
-    L.history(sym, tf).then((p) => { D.hist[k] = p; emitSoon(); }).catch(() => { histFail[k] = Date.now(); }).finally(() => pendingH.delete(k));
+    L.history(sym, tf, prio).then((p) => { D.hist[k] = p; emitSoon(); }).catch(() => { histFail[k] = Date.now(); }).finally(() => pendingH.delete(k));
   }
   const H = (sym, tf = '7d') => D.hist[sym + ':' + tf] || null;
   const chg = (p) => (p && p.length > 1 ? (p[p.length - 1][1] / p[0][1] - 1) * 100 : null);
@@ -355,8 +355,10 @@
         : `<tr><td colspan="6"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13"/></svg><b>No round paid yet</b>Rounds start once the pools have earned fees. Each one appears here with its transaction.</div></td></tr>`;
       const cols = $('[data-k="cols"]');
       cols.innerHTML = Object.keys(CAT).map((k) => `<div class="colc"><h4><span>${k} · ${CAT[k].length}</span><span>24h</span></h4>${CAT[k].map((sym) => { const s = L.bySym[sym], p = D.prices[sym] || {}; return `<a href="/stock/${sym}">${tile(sym)}<div><b>${sym}</b><small>${s.co} · ${s.role}</small></div><em class="${cls(p.ch)}">${pct(p.ch)}</em></a>`; }).join('')}</div>`).join('');
-      // the twelve, together: equal-weight index from real candles
-      S.forEach((x) => needHist(x.sym, '7d'));
+      // the twelve, together: equal-weight index from real candles (cards first, in the order they are shown)
+      [...S].sort((a, b) => ((D.prices[b.sym] || {}).coMcap || 0) - ((D.prices[a.sym] || {}).coMcap || 0)).forEach((x) => needHist(x.sym, '7d'));
+      const got = S.filter((x) => H(x.sym, '7d')).length;
+      if (got < 12) $('[data-k="ixs"]').textContent = `Reading candles from GeckoTerminal · ${got} of 12`;
       const ix = indexSeries('7d');
       if (ix) {
         const v = ix[ix.length - 1][1] - 100; const ixv = $('[data-k="ixv"]'); count(ixv, v, (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%'); ixv.className = 'ixv ' + cls(v);
@@ -468,7 +470,7 @@
     $$('[data-tf] button').forEach((b) => b.addEventListener('click', () => { tf = b.dataset.t; $$('[data-tf] button').forEach((x) => x.classList.toggle('on', x === b)); upd(); }));
     function upd() {
       const p = D.prices[s.sym] || {}, st = D.stats[s.sym] || {};
-      needHist(s.sym, tf); const hp = H(s.sym, tf), cel = $('[data-k="chart"]'), ck = tf + ':' + (hp ? hp.length + ':' + (hp[hp.length - 1] || [0])[0] : 'none');
+      needHist(s.sym, tf, true); const hp = H(s.sym, tf), cel = $('[data-k="chart"]'), ck = tf + ':' + (hp ? hp.length + ':' + (hp[hp.length - 1] || [0])[0] : 'none');
       if (cel.__k !== ck) { cel.__k = ck; bigChart(cel, hp, { id: 'st' + s.sym + tf }); if (hp && hp.length > 1) { const ys = hp.map((x) => x[1]); $('[data-k="chsub"]').innerHTML = `${tf.toUpperCase()}: <b class="${cls(chg(hp))}">${pct(chg(hp))}</b> · high ${usd(Math.max(...ys))} · low ${usd(Math.min(...ys))} · from its top Solana pool, GeckoTerminal`; } }
       const pxEl = $('[data-k="px"]'); pxEl.textContent = usd(p.usd); pxEl.className = flash(s.sym);
       count($('[data-k="co"]'), p.coMcap, usd); count($('[data-k="onsol"]'), st.tokenMcap, usd); count($('[data-k="ho"]'), st.holders, int); count($('[data-k="vol"]'), st.vol, usd);
@@ -530,7 +532,7 @@
       tabs.innerHTML = S.map((s) => `<button class="${s.sym === sel ? 'on' : ''}" data-t="${s.sym}">CRATE / ${s.sym}</button>`).join(''); tabs.scrollLeft = sl;
       $('[data-k="tfs"]').innerHTML = ['1', '5', '15', '60', '1D'].map((t) => `<button class="${t === tf ? 'on' : ''}" data-tf="${t}">${t === '60' ? '1h' : t === '1D' ? '1d' : t + 'm'}</button>`).join('');
       const on = $('[data-t].on', tabs); if (on && (on.offsetLeft < tabs.scrollLeft || on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth)) tabs.scrollLeft = on.offsetLeft - 10;
-      const bg = $('[data-k="bgc"]'); if (bg) { needHist(sel, '7d'); const bp = H(sel, '7d'), bk = sel + ':' + (bp ? bp.length : 'x'); if (bg.__k !== bk) { bg.__k = bk; bg.innerHTML = bp && bp.length > 1 ? spark(bp, 'tb' + sel, 600, 200) + `<small>${sel}, the stock side · 7 days · ${pct(chg(bp))}</small>` : ''; } }
+      const bg = $('[data-k="bgc"]'); if (bg) { needHist(sel, '7d', true); const bp = H(sel, '7d'), bk = sel + ':' + (bp ? bp.length : 'x'); if (bg.__k !== bk) { bg.__k = bk; bg.innerHTML = bp && bp.length > 1 ? spark(bp, 'tb' + sel, 600, 200) + `<small>${sel}, the stock side · 7 days · ${pct(chg(bp))}</small>` : ''; } }
       const pc = D.prices[sel] || {}; $$('[data-pc]').forEach((el) => { const k = el.dataset.pc; el.textContent = k === 'usd' ? usd(pc.usd) : k === 'ch' ? pct(pc.ch) : usd(pc.coMcap); if (k === 'ch') el.className = cls(pc.ch); });
       $$('[data-t]').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.t; history.replaceState({}, '', '/trade?pair=' + sel); upd(); frame(); }));
       $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { tf = b.dataset.tf; upd(); frame(); }));
