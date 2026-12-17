@@ -99,6 +99,36 @@
     return out;
   }
 
+  // ---- price history of each stock: its top Solana pool on GeckoTerminal, candles in USD ------------------------------
+  const GT = 'https://api.geckoterminal.com/api/v2/networks/solana';
+  const cget = (k, ttl) => { try { const v = JSON.parse(sessionStorage.getItem('crate:' + k) || 'null'); if (v && Date.now() - v.t < ttl) return v.d; } catch (e) {} return null; };
+  const cset = (k, d) => { try { sessionStorage.setItem('crate:' + k, JSON.stringify({ t: Date.now(), d })); } catch (e) {} };
+  let gtp = null;
+  async function gtPools() {
+    const c = cget('gtpools', 6 * 3600e3); if (c) return c;
+    if (gtp) return gtp;
+    gtp = (async () => {
+      const j = await getJSON(`${GT}/tokens/multi/${C.stocks.map((s) => s.mint).join(',')}?include=top_pools`, { headers: { accept: 'application/json' } }, 3);
+      const out = {};
+      for (const t of (j && j.data) || []) { const s = byMint[t.attributes && t.attributes.address]; const p = t.relationships && t.relationships.top_pools && t.relationships.top_pools.data && t.relationships.top_pools.data[0]; if (s && p) out[s.sym] = String(p.id).replace(/^solana_/, ''); }
+      cset('gtpools', out); return out;
+    })();
+    try { return await gtp; } finally { gtp = null; }
+  }
+  const TF = { '1d': ['minute', 15, 96, 120e3], '7d': ['hour', 1, 168, 600e3], '30d': ['hour', 4, 180, 1800e3], '90d': ['day', 1, 90, 3600e3] };
+  let gtQueue = Promise.resolve();
+  async function history(sym, tf = '7d') {
+    const key = 'h:' + sym + ':' + tf, spec = TF[tf]; const c = cget(key, spec[3]); if (c) return c;
+    const pools = await gtPools(); const pool = pools[sym]; if (!pool) throw new Error('no Solana pool listed for ' + sym);
+    // one request at a time, a little apart: GeckoTerminal allows about 30 a minute
+    const run = gtQueue.then(() => getJSON(`${GT}/pools/${pool}/ohlcv/${spec[0]}?aggregate=${spec[1]}&limit=${spec[2]}&currency=usd&token=${bySym[sym].mint}`, { headers: { accept: 'application/json' } }, 3));
+    gtQueue = run.then(() => sleep(220), () => sleep(220));
+    const j = await run;
+    const list = (j && j.data && j.data.attributes && j.data.attributes.ohlcv_list) || [];
+    const pts = list.map((x) => [x[0], x[4]]).filter((x) => x[1] > 0).reverse();
+    cset(key, pts); return pts;
+  }
+
   // ---- the $CRATE mint: authorities, supply, program ------------------------------------------------------
   async function mintInfo() {
     if (!C.ca) return null;
@@ -204,5 +234,5 @@
     try { const j = await getJSON(C.api.tokens + C.ca); const t = (j || [])[0]; return t ? { usd: t.usdPrice, mcap: t.mcap, holders: t.holderCount, liq: t.liquidity, ch: t.stats24h && t.stats24h.priceChange } : null; } catch (e) { return null; }
   }
 
-  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, bySym, byMint, getJSON };
+  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, gtPools, history, bySym, byMint, getJSON };
 })();

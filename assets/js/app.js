@@ -68,6 +68,49 @@
   setInterval(() => { if (!document.hidden) { loadLaunch(); loadLedger(); } }, 90000);
   const worth = () => S.reduce((a, s) => a + ((D.prices[s.sym] && D.prices[s.sym].coMcap) || 0), 0);
   const pool = (sym) => (D.pools && D.pools[sym]) || null;
+
+  // ================= charts: real candles of each stock's top Solana pool (GeckoTerminal), drawn as SVG =================
+  D.hist = {}; const histFail = {}, pendingH = new Set(), drawn = new Set();
+  let emitT = 0; const emitSoon = () => { clearTimeout(emitT); emitT = setTimeout(emit, 180); };
+  function needHist(sym, tf = '7d') {
+    const k = sym + ':' + tf; if (D.hist[k] || pendingH.has(k) || (histFail[k] && Date.now() - histFail[k] < 60000)) return;
+    pendingH.add(k);
+    L.history(sym, tf).then((p) => { D.hist[k] = p; emitSoon(); }).catch(() => { histFail[k] = Date.now(); }).finally(() => pendingH.delete(k));
+  }
+  const H = (sym, tf = '7d') => D.hist[sym + ':' + tf] || null;
+  const chg = (p) => (p && p.length > 1 ? (p[p.length - 1][1] / p[0][1] - 1) * 100 : null);
+  function spark(pts, id, w = 120, h = 34) {
+    if (!pts || pts.length < 2) return `<span class="spk none"></span>`;
+    const ys = pts.map((p) => p[1]); const mn = Math.min(...ys), mx = Math.max(...ys), r = mx - mn || 1;
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + ((i / (pts.length - 1)) * w).toFixed(1) + ' ' + (h - 2 - ((p[1] - mn) / r) * (h - 4)).toFixed(1)).join('');
+    const first = id && !drawn.has(id); if (id) drawn.add(id);
+    return `<svg class="spk ${ys[ys.length - 1] >= ys[0] ? 'u' : 'd'}${first ? ' anim' : ''}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="ar" d="${d}L${w} ${h}L0 ${h}Z"/><path class="ln" d="${d}" pathLength="1"/></svg>`;
+  }
+  // a full chart with a crosshair: pts = [[unixSeconds, value], ...]
+  function bigChart(el, pts, o = {}) {
+    if (!el) return;
+    if (!pts || pts.length < 2) { el.innerHTML = `<div class="bc-empty">${pts ? 'No trades in this window' : 'Reading candles…'}</div>`; return; }
+    const W = 1000, Hh = 300, ys = pts.map((p) => p[1]), mn = Math.min(...ys), mx = Math.max(...ys), pad = (mx - mn) * 0.12 || mx * 0.01, lo = mn - pad, hi = mx + pad;
+    const X = (i) => (i / (pts.length - 1)) * W, Y = (v) => Hh - ((v - lo) / (hi - lo)) * Hh;
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
+    const up = ys[ys.length - 1] >= ys[0], fmt = o.fmt || usd;
+    const id = o.id || ''; const first = id && !drawn.has(id); if (id) drawn.add(id);
+    const iMax = ys.indexOf(mx), iMin = ys.indexOf(mn);
+    el.innerHTML = `<div class="bc ${up ? 'u' : 'd'}${first ? ' anim' : ''}"><svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" aria-hidden="true">${[0.25, 0.5, 0.75].map((g) => `<line class="gl" x1="0" x2="${W}" y1="${Hh * g}" y2="${Hh * g}"/>`).join('')}${o.base != null ? `<line class="bl" x1="0" x2="${W}" y1="${Y(o.base).toFixed(1)}" y2="${Y(o.base).toFixed(1)}"/>` : ''}<path class="ar" d="${d}L${W} ${Hh}L0 ${Hh}Z"/><path class="ln" d="${d}" pathLength="1"/></svg>
+      <span class="hl" style="left:${(iMax / (pts.length - 1)) * 100}%;top:${(Y(mx) / Hh) * 100}%">${fmt(mx)}</span><span class="hl lo" style="left:${(iMin / (pts.length - 1)) * 100}%;top:${(Y(mn) / Hh) * 100}%">${fmt(mn)}</span>
+      <i class="cx"></i><i class="cd"></i><div class="tip"></div></div>`;
+    const box = el.firstElementChild, cx = $('.cx', box), cd = $('.cd', box), tip = $('.tip', box);
+    const at = (e) => { const r = box.getBoundingClientRect(); const f = Math.max(0, Math.min(1, ((e.touches ? e.touches[0].clientX : e.clientX) - r.left) / r.width)); const i = Math.round(f * (pts.length - 1)); const p = pts[i]; const x = (i / (pts.length - 1)) * 100, y = (Y(p[1]) / Hh) * 100; box.classList.add('hv'); cx.style.left = cd.style.left = x + '%'; cd.style.top = y + '%'; tip.style.left = Math.min(82, Math.max(18, x)) + '%'; const ch = (p[1] / pts[0][1] - 1) * 100; tip.innerHTML = `<b>${fmt(p[1])}</b><span class="${cls(ch)}">${pct(ch)}</span><small>${new Date(p[0] * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>`; };
+    box.addEventListener('pointermove', at); box.addEventListener('pointerleave', () => box.classList.remove('hv'));
+  }
+  // the twelve, equal weight: each stock's own price set to 100 at the start, then averaged hour by hour
+  function indexSeries(tf = '7d') {
+    const series = S.map((s) => H(s.sym, tf)); if (series.some((p) => !p || p.length < 2)) return null;
+    const t0 = Math.max(...series.map((p) => p[0][0]));
+    const grid = [...new Set(series.flatMap((p) => p.map((x) => x[0])))].filter((t) => t >= t0).sort((a, b) => a - b);
+    const cols = series.map((p) => { let j = 0, last = null; const vals = grid.map((t) => { while (j < p.length && p[j][0] <= t) { last = p[j][1]; j++; } return last; }); const b = vals[0]; return vals.map((v) => (v / b) * 100); });
+    return grid.map((t, i) => [t, cols.reduce((a, c) => a + c[i], 0) / cols.length]);
+  }
   const poolsOpen = () => (D.pools ? Object.keys(D.pools).length : 0);
   const lockedCount = () => (D.pools ? Object.values(D.pools).filter((p) => p.locked != null && p.locked > 0.99).length : 0);
 
@@ -222,6 +265,14 @@
       </section>
 
       <section class="sec rv">
+        <div class="sec-h"><div><h2 class="h2">The twelve, together</h2><p>All twelve stocks at equal weight over the last 7 days, each from its own price on Solana. This is not the price of $CRATE.</p></div><a href="/explore">The crate →</a></div>
+        <div class="idx card">
+          <div class="ix-l"><div class="lbl">7 days, equal weight</div><b class="ixv" data-k="ixv">—</b><small class="mu" data-k="ixs">Reading candles from GeckoTerminal…</small><div class="ixc" data-k="ixc"></div></div>
+          <div class="ix-r" data-k="ixr"></div>
+        </div>
+      </section>
+
+      <section class="sec rv">
         <div class="sec-h"><div><h2 class="h2">How the crate works</h2><p>Four steps, all on chain. Every one is checked live in <a href="/proof">Proof</a>.</p></div><a href="/docs">Read the docs →</a></div>
         <div class="steps4">
           <a href="/docs#what" class="st tilt"><span class="n">01</span><div class="ico i1"><i class="coin"></i><i class="sh"></i></div><b>One coin</b><p>$CRATE: 1,000,000,000 supply, fixed. Mint and freeze authority removed at launch.</p></a>
@@ -295,6 +346,7 @@
         const p = D.prices[s.sym] || {}; const pl = pool(s.sym);
         return `<a class="pc tilt" style="--i:${i}" href="/stock/${s.sym}"><div class="t">${tile(s.sym)}<div><b>${s.sym}</b><small>${s.co} · ${catOf(s.sym)}</small></div><div class="px"><b class="${flash(s.sym)}">${usd(p.usd)}</b><small class="${cls(p.ch)}">${pct(p.ch)}</small></div></div>
           <div class="kv"><div><span>Company</span><b>${usd(p.coMcap)}</b></div><div><span>Pool</span><b>${pl ? usd(pl.tvl) : '—'}</b></div><div><span>Fees</span><b>${pl ? usd(pl.feesAll) : '—'}</b></div><div><span>Holders</span><b>${D.stats[s.sym] ? int(D.stats[s.sym].holders) : '—'}</b></div></div>
+          <div class="sp7">${spark(H(s.sym), 'c7' + s.sym)}<span class="${cls(chg(H(s.sym)))}">7d ${pct(chg(H(s.sym)))}</span></div>
           <div class="foot"><span>CRATE / ${s.sym}</span>${lockPill(s.sym)}</div></a>`;
       }).join('');
       stagger(cards);
@@ -303,6 +355,16 @@
         : `<tr><td colspan="6"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13"/></svg><b>No round paid yet</b>Rounds start once the pools have earned fees. Each one appears here with its transaction.</div></td></tr>`;
       const cols = $('[data-k="cols"]');
       cols.innerHTML = Object.keys(CAT).map((k) => `<div class="colc"><h4><span>${k} · ${CAT[k].length}</span><span>24h</span></h4>${CAT[k].map((sym) => { const s = L.bySym[sym], p = D.prices[sym] || {}; return `<a href="/stock/${sym}">${tile(sym)}<div><b>${sym}</b><small>${s.co} · ${s.role}</small></div><em class="${cls(p.ch)}">${pct(p.ch)}</em></a>`; }).join('')}</div>`).join('');
+      // the twelve, together: equal-weight index from real candles
+      S.forEach((x) => needHist(x.sym, '7d'));
+      const ix = indexSeries('7d');
+      if (ix) {
+        const v = ix[ix.length - 1][1] - 100; const ixv = $('[data-k="ixv"]'); count(ixv, v, (n) => (n >= 0 ? '+' : '') + n.toFixed(2) + '%'); ixv.className = 'ixv ' + cls(v);
+        $('[data-k="ixs"]').textContent = `If $1,200 had been split $100 per stock a week ago, it would be worth ${usd(1200 * (1 + v / 100))} now.`;
+        const ixc = $('[data-k="ixc"]'), key = ix.length + ':' + ix[ix.length - 1][0]; if (ixc.__k !== key) { ixc.__k = key; bigChart(ixc, ix, { id: 'ix7', base: 100, fmt: (n) => n.toFixed(2) }); }
+        const rank = S.map((x) => [x, chg(H(x.sym))]).sort((a, b) => b[1] - a[1]); const mx7 = Math.max(0.5, ...rank.map((r) => Math.abs(r[1])));
+        $('[data-k="ixr"]').innerHTML = rank.map(([x, c]) => `<a href="/stock/${x.sym}">${tile(x.sym, 's')}<b>${x.sym}</b><span class="lane"><i class="${c >= 0 ? 'u' : 'd'}" style="--w:${(Math.abs(c) / mx7) * 100}%"></i></span><em class="${cls(c)}">${pct(c)}</em></a>`).join('');
+      }
       // live on solana today
       const st = D.stats; const has = Object.keys(st).length > 0;
       count($('[data-k="onsol"]'), has ? S.reduce((a, s) => a + ((st[s.sym] && st[s.sym].tokenMcap) || 0), 0) : null, usd);
@@ -339,7 +401,7 @@
   function explore(m, url) {
     let cat = url.searchParams.get('cat') || 'All', vw = url.searchParams.get('view') || 'market', sortK = 'co', dir = -1, filt = '';
     const VIEWS = {
-      market: { label: 'Market', cols: [['usd', 'Price', (s, p) => `<span class="${flash(s.sym)}">${usd(p.usd)}</span>`], ['ch1h', '1h', (s, p, st) => `<span class="${cls(st.ch1h)}">${pct(st.ch1h)}</span>`], ['ch', '24h', (s, p) => `<span class="${cls(p.ch)}">${pct(p.ch)}</span>`], ['co', 'Company value', (s, p) => usd(p.coMcap)], ['onsol', 'On Solana', (s, p, st) => usd(st.tokenMcap)], ['liq', 'Liquidity', (s, p, st) => usd(st.liq)], ['organic', 'Organic score', (s, p, st) => st.organic == null ? '—' : `<span class="osc"><i style="--w:${Math.max(2, Math.min(100, st.organic))}%"></i></span>${Math.round(st.organic)}`]] },
+      market: { label: 'Market', cols: [['usd', 'Price', (s, p) => `<span class="${flash(s.sym)}">${usd(p.usd)}</span>`], ['ch1h', '1h', (s, p, st) => `<span class="${cls(st.ch1h)}">${pct(st.ch1h)}</span>`], ['ch', '24h', (s, p) => `<span class="${cls(p.ch)}">${pct(p.ch)}</span>`], ['d7', '7d', (s) => `<span class="spkc">${spark(H(s.sym), 'e7' + s.sym, 80, 24)}</span><span class="${cls(chg(H(s.sym)))}">${pct(chg(H(s.sym)))}</span>`], ['co', 'Company value', (s, p) => usd(p.coMcap)], ['onsol', 'On Solana', (s, p, st) => usd(st.tokenMcap)], ['liq', 'Liquidity', (s, p, st) => usd(st.liq)], ['organic', 'Organic score', (s, p, st) => st.organic == null ? '—' : `<span class="osc"><i style="--w:${Math.max(2, Math.min(100, st.organic))}%"></i></span>${Math.round(st.organic)}`]] },
       holders: { label: 'Holders', cols: [['holders', 'Holders', (s, p, st) => int(st.holders)], ['hchg', 'Holders 24h', (s, p, st) => st.holderChange == null ? '—' : `<span class="${cls(st.holderChange)}">${st.holderChange >= 0 ? '+' : ''}${int(st.holderChange)}</span>`], ['traders', 'Traders 24h', (s, p, st) => int(st.traders)], ['vol', 'Volume 24h', (s, p, st) => usd(st.vol)], ['flow', 'Buys / sells', (s, p, st) => st.buyVol == null ? '—' : `<span class="flow"><i style="--b:${(st.buyVol / Math.max(1e-9, st.buyVol + st.sellVol)) * 100}%"></i></span>`], ['net', 'Net buyers', (s, p, st) => st.netBuyers == null ? '—' : `<span class="${cls(st.netBuyers)}">${st.netBuyers >= 0 ? '+' : ''}${int(st.netBuyers)}</span>`]] },
       pools: { label: 'Pools', cols: [['badge', 'Meteora badge', (s) => { const bd = D.badges ? D.badges[s.sym] : null; return bd == null ? '<span class="pill">…</span>' : bd ? '<span class="pill ok">✓ on chain</span>' : '<span class="pill or">none</span>'; }], ['paused', 'Issuer', (s) => { const e = D.ext && D.ext[s.sym]; return !e ? '<span class="pill">…</span>' : e.paused ? '<span class="pill or">paused</span>' : '<span class="pill ok">trading</span>'; }], ['tvl', 'In pool', (s) => (pool(s.sym) ? usd(pool(s.sym).tvl) : '—')], ['lk', 'Locked', (s) => (C.ca ? (pool(s.sym) && pool(s.sym).locked != null ? Math.round(pool(s.sym).locked * 100) + '%' : '—') : 'At launch')], ['fees', 'Fees 24h', (s) => (pool(s.sym) ? usd(pool(s.sym).fees24) : '—')]] }
     };
@@ -353,7 +415,7 @@
     $$('[data-cat] button').forEach((b) => b.addEventListener('click', () => { cat = b.dataset.c; $$('[data-cat] button').forEach((x) => x.classList.toggle('on', x === b)); upd(); }));
     $$('[data-vw] button').forEach((b) => b.addEventListener('click', () => { vw = b.dataset.v; sortK = VIEWS[vw].cols[0][0] === 'usd' ? 'co' : VIEWS[vw].cols[0][0]; dir = -1; $$('[data-vw] button').forEach((x) => x.classList.toggle('on', x === b)); history.replaceState({}, '', '/explore?view=' + vw + (cat !== 'All' ? '&cat=' + cat : '')); head(); upd(); }));
     $('[data-f]').addEventListener('input', (e) => { filt = e.target.value.toLowerCase(); upd(); });
-    const val = (s, k) => { const p = D.prices[s.sym] || {}, st = D.stats[s.sym] || {}, pl = pool(s.sym) || {}; const v = { usd: p.usd, ch: p.ch, co: p.coMcap, ch1h: st.ch1h, onsol: st.tokenMcap, liq: st.liq, organic: st.organic, holders: st.holders, hchg: st.holderChange, traders: st.traders, vol: st.vol, flow: st.buyVol != null ? st.buyVol / Math.max(1e-9, st.buyVol + st.sellVol) : null, net: st.netBuyers, tvl: pl.tvl, lk: pl.locked, fees: pl.fees24, badge: D.badges && D.badges[s.sym] ? 1 : 0, paused: D.ext && D.ext[s.sym] && D.ext[s.sym].paused ? 1 : 0 }[k]; return v == null || !isFinite(v) ? -1e30 : v; };
+    const val = (s, k) => { const p = D.prices[s.sym] || {}, st = D.stats[s.sym] || {}, pl = pool(s.sym) || {}; const v = { usd: p.usd, ch: p.ch, d7: chg(H(s.sym)), co: p.coMcap, ch1h: st.ch1h, onsol: st.tokenMcap, liq: st.liq, organic: st.organic, holders: st.holders, hchg: st.holderChange, traders: st.traders, vol: st.vol, flow: st.buyVol != null ? st.buyVol / Math.max(1e-9, st.buyVol + st.sellVol) : null, net: st.netBuyers, tvl: pl.tvl, lk: pl.locked, fees: pl.fees24, badge: D.badges && D.badges[s.sym] ? 1 : 0, paused: D.ext && D.ext[s.sym] && D.ext[s.sym].paused ? 1 : 0 }[k]; return v == null || !isFinite(v) ? -1e30 : v; };
     function head() {
       $('[data-k="head"]').innerHTML = `<tr><th>#</th><th>Stock</th>${VIEWS[vw].cols.map(([k, t]) => `<th class="r" data-s="${k}">${t}</th>`).join('')}</tr>`;
       $$('th[data-s]').forEach((th) => th.addEventListener('click', () => { if (sortK === th.dataset.s) dir *= -1; else { sortK = th.dataset.s; dir = -1; } upd(); }));
@@ -361,6 +423,7 @@
     head();
     function upd() {
       if (!VIEWS[vw].cols.some((c) => c[0] === sortK) && sortK !== 'co') sortK = VIEWS[vw].cols[0][0];
+      if (vw === 'market') S.forEach((x) => needHist(x.sym, '7d'));
       count($('[data-k="worth"]'), worth() || null, usd);
       const st = D.stats, has = Object.keys(st).length > 0;
       count($('[data-k="onsol"]'), has ? S.reduce((a, s) => a + ((st[s.sym] || {}).tokenMcap || 0), 0) : null, usd);
@@ -387,7 +450,8 @@
       <div class="stats s5" style="margin-top:14px"><div><span class="lbl">Price</span><b data-k="px">—</b></div><div><span class="lbl">Company value</span><b data-k="co">—</b></div><div><span class="lbl">On Solana</span><b data-k="onsol">—</b></div><div><span class="lbl">xStock holders</span><b data-k="ho">—</b></div><div><span class="lbl">24h on chain</span><b data-k="vol">—</b></div></div>
       <div class="two">
         <div>
-          <section class="card pad"><div class="sec-h"><div><h2 class="h2">CRATE / ${s.sym} pool</h2><p>One locked pool for this stock. Every trade in it pays 1%, collected in ${s.sym}.</p></div>${lockPill(s.sym)}</div><div data-k="pool"></div></section>
+          <section class="card pad"><div class="sec-h"><div><h2 class="h2">${s.sym} price</h2><p data-k="chsub">From its top Solana pool, in USD. Read from GeckoTerminal.</p></div><div class="tabs" data-tf>${['1d', '7d', '30d', '90d'].map((t) => `<button class="${t === '7d' ? 'on' : ''}" data-t="${t}">${t.toUpperCase()}</button>`).join('')}</div></div><div class="chartbox" data-k="chart"></div></section>
+          <section class="card pad" style="margin-top:14px"><div class="sec-h"><div><h2 class="h2">CRATE / ${s.sym} pool</h2><p>One locked pool for this stock. Every trade in it pays 1%, collected in ${s.sym}.</p></div>${lockPill(s.sym)}</div><div data-k="pool"></div></section>
           <section class="card pad rv" style="margin-top:14px"><div class="sec-h"><div><h2 class="h2">${s.sym} on Solana, today</h2><p>Every trade of ${s.sym} on Solana in the last 24 hours, from Jupiter.</p></div><span class="pill live">Live</span></div><div data-k="today"></div></section>
           <section class="card pad rv" style="margin-top:14px"><div class="sec-h"><div><h2 class="h2">The token, read from Solana</h2><p>${s.sym} is a Token-2022 mint. These are its extensions, as the chain reports them right now.</p></div><a href="${C.links.token(s.mint)}" target="_blank" rel="noopener">Solscan ↗</a></div><div class="exts" data-k="exts"></div></section>
           <section class="card pad" style="margin-top:14px"><div class="sec-h"><div><h2 class="h2">Payouts in ${s.sym}</h2><p>Rounds of ${s.sym} sent to $CRATE holders, from this pool's fees.</p></div><a href="/payouts?stock=${s.sym}">All →</a></div><div data-k="pays"></div></section>
@@ -400,8 +464,12 @@
     </div>`;
     $$('[data-copy]').forEach((b) => b.addEventListener('click', () => copy(b.dataset.copy, 'Mint copied')));
     const drawSplit = wireBuyPanel($('#bp'));
+    let tf = '7d';
+    $$('[data-tf] button').forEach((b) => b.addEventListener('click', () => { tf = b.dataset.t; $$('[data-tf] button').forEach((x) => x.classList.toggle('on', x === b)); upd(); }));
     function upd() {
       const p = D.prices[s.sym] || {}, st = D.stats[s.sym] || {};
+      needHist(s.sym, tf); const hp = H(s.sym, tf), cel = $('[data-k="chart"]'), ck = tf + ':' + (hp ? hp.length + ':' + (hp[hp.length - 1] || [0])[0] : 'none');
+      if (cel.__k !== ck) { cel.__k = ck; bigChart(cel, hp, { id: 'st' + s.sym + tf }); if (hp && hp.length > 1) { const ys = hp.map((x) => x[1]); $('[data-k="chsub"]').innerHTML = `${tf.toUpperCase()}: <b class="${cls(chg(hp))}">${pct(chg(hp))}</b> · high ${usd(Math.max(...ys))} · low ${usd(Math.min(...ys))} · from its top Solana pool, GeckoTerminal`; } }
       const pxEl = $('[data-k="px"]'); pxEl.textContent = usd(p.usd); pxEl.className = flash(s.sym);
       count($('[data-k="co"]'), p.coMcap, usd); count($('[data-k="onsol"]'), st.tokenMcap, usd); count($('[data-k="ho"]'), st.holders, int); count($('[data-k="vol"]'), st.vol, usd);
       $('[data-k="chips"]').innerHTML = [['5m', st.ch5m], ['1h', st.ch1h], ['6h', st.ch6h], ['24h', p.ch != null ? p.ch : st.ch24h]].map(([k, v]) => `<span class="chip ${cls(v)}"><small>${k}</small>${pct(v)}</span>`).join('');
@@ -453,7 +521,7 @@
     function frame() {
       const pl = pool(sel); const el = $('[data-k="frame"]');
       if (pl) el.innerHTML = `<iframe title="CRATE / ${sel} chart" src="https://dexscreener.com/solana/${pl.pool}?embed=1&loadChartSettings=0&trades=0&tabs=0&info=0&chartLeftToolbar=0&chartTheme=dark&theme=dark&chartStyle=1&chartType=usd&interval=${tf}" loading="lazy"></iframe>`;
-      else { const s = L.bySym[sel], p = D.prices[sel] || {}; el.innerHTML = `<div class="prechart"><div class="pp"><span class="tile l">C</span><span class="x">/</span>${tile(sel, 'l')}</div><h3>CRATE / ${sel}</h3><p>${C.ca ? 'No CRATE / ' + sel + ' pool found yet.' : 'This pool opens at launch, filled with $CRATE only and locked in the same transaction.'} Its live chart, priced in ${sel}, shows here.</p><div class="kv3"><div><span>${sel} price</span><b data-pc="usd">${usd(p.usd)}</b></div><div><span>24h</span><b data-pc="ch" class="${cls(p.ch)}">${pct(p.ch)}</b></div><div><span>${s.co}</span><b data-pc="co">${usd(p.coMcap)}</b></div></div><div class="grid-bg"></div></div>`; }
+      else { const s = L.bySym[sel], p = D.prices[sel] || {}; el.innerHTML = `<div class="prechart"><div class="pp"><span class="tile l">C</span><span class="x">/</span>${tile(sel, 'l')}</div><h3>CRATE / ${sel}</h3><p>${C.ca ? 'No CRATE / ' + sel + ' pool found yet.' : 'This pool opens at launch, filled with $CRATE only and locked in the same transaction.'} Its live chart, priced in ${sel}, shows here.</p><div class="bgchart" data-k="bgc"></div><div class="kv3"><div><span>${sel} price</span><b data-pc="usd">${usd(p.usd)}</b></div><div><span>24h</span><b data-pc="ch" class="${cls(p.ch)}">${pct(p.ch)}</b></div><div><span>${s.co}</span><b data-pc="co">${usd(p.coMcap)}</b></div></div><div class="grid-bg"></div></div>`; }
     }
     function upd() {
       $('[data-k="list"]').innerHTML = S.filter((s) => !filt || (s.sym + s.co).toLowerCase().includes(filt)).map((s) => { const p = D.prices[s.sym] || {}; return `<a href="/trade?pair=${s.sym}" class="${s.sym === sel ? 'on' : ''}" data-pair="${s.sym}">${tile(s.sym, 's')}<div><b>CRATE / ${s.sym}</b><small>${s.co}</small></div><div class="v">${pool(s.sym) ? usd(pool(s.sym).tvl) : '<span class="mu">—</span>'}<small class="${cls(p.ch)}" style="display:block">${pct(p.ch)}</small></div></a>`; }).join('');
@@ -462,6 +530,7 @@
       tabs.innerHTML = S.map((s) => `<button class="${s.sym === sel ? 'on' : ''}" data-t="${s.sym}">CRATE / ${s.sym}</button>`).join(''); tabs.scrollLeft = sl;
       $('[data-k="tfs"]').innerHTML = ['1', '5', '15', '60', '1D'].map((t) => `<button class="${t === tf ? 'on' : ''}" data-tf="${t}">${t === '60' ? '1h' : t === '1D' ? '1d' : t + 'm'}</button>`).join('');
       const on = $('[data-t].on', tabs); if (on && (on.offsetLeft < tabs.scrollLeft || on.offsetLeft + on.offsetWidth > tabs.scrollLeft + tabs.clientWidth)) tabs.scrollLeft = on.offsetLeft - 10;
+      const bg = $('[data-k="bgc"]'); if (bg) { needHist(sel, '7d'); const bp = H(sel, '7d'), bk = sel + ':' + (bp ? bp.length : 'x'); if (bg.__k !== bk) { bg.__k = bk; bg.innerHTML = bp && bp.length > 1 ? spark(bp, 'tb' + sel, 600, 200) + `<small>${sel}, the stock side · 7 days · ${pct(chg(bp))}</small>` : ''; } }
       const pc = D.prices[sel] || {}; $$('[data-pc]').forEach((el) => { const k = el.dataset.pc; el.textContent = k === 'usd' ? usd(pc.usd) : k === 'ch' ? pct(pc.ch) : usd(pc.coMcap); if (k === 'ch') el.className = cls(pc.ch); });
       $$('[data-t]').forEach((b) => b.addEventListener('click', () => { sel = b.dataset.t; history.replaceState({}, '', '/trade?pair=' + sel); upd(); frame(); }));
       $$('[data-tf]').forEach((b) => b.addEventListener('click', () => { tf = b.dataset.tf; upd(); frame(); }));
@@ -491,10 +560,31 @@
           <div><span class="n">3</span><b>Split</b><p>Each wallet's part = its bag ÷ every eligible bag. A part under $0.25 rolls into the next round.</p></div>
           <div><span class="n">4</span><b>Send</b><p>7 wallets per transaction, straight to their token accounts. Nothing to claim.</p></div>
         </div>
-        <div class="memo card"><div><span class="lbl">Memo on every transaction</span><code>crate:pay:<em>round</em>:<em>stock</em>:<em>part</em>/<em>parts</em></code></div><div><span class="lbl">Example</span><code>crate:pay:12:NVDAx:2/5</code></div><div><span class="lbl">Ledger address</span><a class="mono" href="${C.links.solscan(C.tag)}" target="_blank" rel="noopener">${short(C.tag, 6, 6)} ↗</a></div></div>
+        <div class="memo card" style="margin-bottom:6px"><div><span class="lbl">Memo on every transaction</span><code>crate:pay:<em>round</em>:<em>stock</em>:<em>part</em>/<em>parts</em></code></div><div><span class="lbl">Example</span><code>crate:pay:12:NVDAx:2/5</code></div><div><span class="lbl">Ledger address</span><a class="mono" href="${C.links.solscan(C.tag)}" target="_blank" rel="noopener">${short(C.tag, 6, 6)} ↗</a></div></div>
+      </section>
+      <section class="sec rv"><div class="sec-h"><div><h2 class="h2">What a bag earns</h2><p>A calculator, not a promise. Holders are paid from trading fees: no volume, no payouts.</p></div></div>
+        <div class="est card pad">
+          <div class="est-in">
+            <label><span>Your $CRATE</span><input data-eb type="text" inputmode="numeric" value="5,000,000"></label>
+            <label><span>Volume across the twelve pools, per day ($)</span><input data-ev type="text" inputmode="numeric" value="250,000"></label>
+            <label><span>Share of supply in eligible wallets <b data-esv>75%</b></span><input data-es type="range" min="30" max="100" value="75"></label>
+            <p class="note">Fees: 1% per trade, 80% to holders. Split evenly across the twelve stocks here; in real rounds each stock pays what its own pool earned.</p>
+          </div>
+          <div class="est-out"><div class="eo-top"><span class="lbl">Your part, per day</span><b data-eo>—</b><small data-eo2></small></div><div class="eo-grid" data-eg></div></div>
+        </div>
       </section>
     </div>`;
     $('[data-sf]').addEventListener('change', (e) => { stockF = e.target.value; upd(); });
+    const num = (v) => Number(String(v).replace(/[^0-9.]/g, '')) || 0;
+    function est() {
+      const bag = num($('[data-eb]').value), vol = num($('[data-ev]').value), sh = Number($('[data-es]').value) / 100;
+      $('[data-esv]').textContent = Math.round(sh * 100) + '%';
+      const ok = bag >= C.minHold, part = ok ? vol * 0.008 * Math.min(1, bag / (C.supply * sh)) : 0;
+      const eo = $('[data-eo]'); if (ok) count(eo, part, (n) => usd(n)); else { eo.textContent = 'Under the minimum'; eo.dataset.v = ''; }
+      $('[data-eo2]').textContent = ok ? `${usd(part * 30)} per 30 days, paid as the twelve stocks` : `Bags under ${int(C.minHold)} $CRATE are not paid`;
+      $('[data-eg]').innerHTML = S.map((x) => { const pr = D.prices[x.sym] && D.prices[x.sym].usd; const v = part / 12; return `<div>${tile(x.sym, 's')}<b>${x.sym}</b><span>${pr && ok ? (v / pr).toFixed(6) : '—'}</span><small>${ok ? usd(v) : '—'}</small></div>`; }).join('');
+    }
+    $$('[data-eb],[data-ev],[data-es]').forEach((i) => i.addEventListener('input', est));
     $$('[data-who] button').forEach((b) => b.addEventListener('click', async () => { if (b.dataset.w === 'me' && !sess) { if (!(await connect())) return; } who = b.dataset.w; $$('[data-who] button').forEach((x) => x.classList.toggle('on', x === b)); upd(); }));
     const my = viewSeq; const t = setInterval(() => { if (viewSeq !== my) return clearInterval(t); if (!document.hidden) loadLedger(); }, 30000);
     function upd() {
@@ -506,6 +596,7 @@
       $('[data-k="last"]').textContent = rows[0] ? ago(rows[0].time) + ' ago' : '—';
       if (stockF !== 'All') rows = rows.filter((r) => r.asset === stockF);
       if (who === 'me') rows = rows.filter((r) => r.to && sess && r.to.includes(sess.address));
+      est();
       $('[data-k="rows"]').innerHTML = rows.length ? rows.map((r) => `<tr><td>${ago(r.time)}</td><td>${r.round}</td><td><div class="who">${tile(r.asset, 's')}${r.asset}</div></td><td>${r.part}</td><td class="r">${r.wallets ?? '—'}</td><td class="r">${r.paid != null ? r.paid.toFixed(6) : '—'}</td><td class="r"><a class="mono" href="${C.links.tx(r.sig)}" target="_blank" rel="noopener">${short(r.sig, 6, 6)} ↗</a></td></tr>`).join('')
         : `<tr><td colspan="7"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="13" rx="1.5"/><path d="M3 12h18M12 8v13"/></svg><b>${who === 'me' ? 'Nothing paid to this wallet yet' : 'No round paid yet'}</b>Each round appears here the moment it is sent, with its transaction.</div></td></tr>`;
     }
@@ -656,6 +747,7 @@
         <tr><td><b>Payouts</b></td><td>Claimed by the operator, sent by bag size from the <a href="/console.html">console</a>: create-idempotent token account + transferChecked, 7 wallets per transaction, memo and ledger tag.</td></tr>
         <tr><td><b>Ledger</b></td><td>Every payout sends 0 SOL to <span class="mono">${C.tag}</span>. Reading that address lists every round; there is no private database.</td></tr>
         <tr><td><b>Prices and routes</b></td><td>Jupiter, for stock prices, company values, token stats, and every conversion between SOL and a stock.</td></tr>
+        <tr><td><b>Charts</b></td><td>GeckoTerminal candles of each stock's top Solana pool, in USD. The twelve-stock index on the home page is their equal-weight average.</td></tr>
         <tr><td><b>Pools found</b></td><td>Dexscreener lists every CRATE pair; Meteora's pool API gives each one's value, locked liquidity and fees.</td></tr>
         <tr><td><b>Signing</b></td><td>Transactions are prepared in your browser and signed in your wallet. The site never holds keys and cannot move funds.</td></tr>
       </tbody></table>
