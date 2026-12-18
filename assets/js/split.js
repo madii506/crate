@@ -126,12 +126,17 @@
   }
   function compose(w3, owner, blockhash, parts, cuLimit, luts) {
     const list = [w3.ComputeBudgetProgram.setComputeUnitLimit({ units: Math.min(1400000, cuLimit) }), w3.ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 40000 })];
+    const tail = [];
     for (const p of parts) {
       for (const j of p.setupInstructions || []) list.push(ix(w3, j));
       for (const j of p.otherInstructions || []) list.push(ix(w3, j));
       list.push(ix(w3, p.swapInstruction));
-      if (p.cleanupInstruction) list.push(ix(w3, p.cleanupInstruction));
+      if (p.cleanupInstruction) tail.push(p.cleanupInstruction);
     }
+    // cleanups (closing the wrapped-SOL account) go last and once: a later leg may still route through wrapped SOL.
+    // Found live on 18 Dec: SOL -> AVGOx then AVGOx -> SOL -> USDC failed (Jupiter 6025) when leg 1 closed wrapped SOL first.
+    const seen = new Set();
+    for (const j of tail) { const k = j.programId + '|' + j.accounts.map((a) => a.pubkey).join(',') + '|' + j.data; if (!seen.has(k)) { seen.add(k); list.push(ix(w3, j)); } }
     const msg = new w3.TransactionMessage({ payerKey: new w3.PublicKey(owner), recentBlockhash: blockhash, instructions: list }).compileToV0Message(luts);
     return new w3.VersionedTransaction(msg);
   }
