@@ -53,7 +53,7 @@ const holders = [];
 for (let i = 0; i < 20; i++) holders.push({ owner: Keypair.generate().publicKey.toBase58(), amount: BigInt(600_000 + i * 137_000) * 1_000_000n });
 holders.push({ owner: Keypair.generate().publicKey.toBase58(), amount: 90_000_000n * 1_000_000n });
 const small = Keypair.generate().publicKey.toBase58(); holders.push({ owner: small, amount: 10_000n * 1_000_000n });
-const pda = PublicKey.findProgramAddressSync([Buffer.from('pool_vault')], new PublicKey('cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG'))[0].toBase58(); holders.push({ owner: pda, amount: 200_000_000n * 1_000_000n });
+const pda = PublicKey.findProgramAddressSync([Buffer.from('pool_vault')], new PublicKey('CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C'))[0].toBase58(); holders.push({ owner: pda, amount: 200_000_000n * 1_000_000n }); // a Raydium CPMM vault: off curve
 const minHold = 500_000n * 1_000_000n; // 500,000 $CRATE at 6 decimals
 const TAG = 'Hb5r1hKshhRsK7pCEa2M32MLHqcudBXTP5YBcBz8jMZo';
 
@@ -100,6 +100,22 @@ for (const a of cases) {
       ok(refused && before.every((b, i) => b === after[i]), 'while the issuer has the token paused, a round is refused whole: nobody half-paid');
     }
   }
+}
+// the $CRATE half of a harvest is burned: a plain Token-2022 coin, 6 decimals, mint authority removed like $CRATE
+{
+  const cm = Keypair.generate(); const prog = spl.TOKEN_2022_PROGRAM_ID; const len = spl.getMintLen([]);
+  const tx = new Transaction().add(SystemProgram.createAccount({ fromPubkey: op.publicKey, newAccountPubkey: cm.publicKey, space: len, lamports: Number(svm.minimumBalanceForRentExemption(BigInt(len))), programId: prog }));
+  tx.add(spl.createInitializeMintInstruction(cm.publicKey, 6, issuer.publicKey, null, prog));
+  const src = P.ataOf(op.publicKey, cm.publicKey, prog);
+  tx.add(P.createAtaIdempotent(op.publicKey, src, op.publicKey, cm.publicKey, prog));
+  tx.add(spl.createMintToInstruction(cm.publicKey, src, issuer.publicKey, 1_000_000_000n * 1_000_000n, [], prog));
+  tx.add(spl.createSetAuthorityInstruction(cm.publicKey, issuer.publicKey, spl.AuthorityType.MintTokens, null, [], prog));
+  send(tx, [op, cm, issuer]);
+  const supply = () => spl.unpackMint(cm.publicKey, { data: Buffer.from(acct(cm.publicKey).data), owner: prog, lamports: 0, executable: false }, prog).supply;
+  const s0 = supply(), b0 = balance(op.publicKey, cm.publicKey, prog), amt = 1_234_567n * 1_000_000n;
+  const r = send(P.buildBurn({ operator: op.publicKey, mint: cm.publicKey, decimals: 6, program: 't22', amount: amt, round: 4, tag: TAG }), [op]);
+  ok(balance(op.publicKey, cm.publicKey, prog) === b0 - amt && supply() === s0 - amt, 'burn: operator balance and total supply both down by exactly the burned amount');
+  ok(r.logs().some((l) => l.includes('crate:burn:4')), 'burn transaction carries its crate:burn memo');
 }
 const pd = P.plan({ holders: holders.slice(0, 21), total: 1_000_000n, minHold, decimals: 8, priceUsd: 130, dustUsd: 0.25 });
 ok(pd.rows.every((r) => r.usd >= 0.25) && pd.sent + pd.rolled === 1_000_000n, 'shares under $0.25 roll over; sent + rolled = total');
