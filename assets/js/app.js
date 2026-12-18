@@ -456,6 +456,7 @@
         <div class="copy-l">
           <div class="dots" role="tablist" aria-label="Slides">${SLIDES.map((_, i) => `<button class="${i ? '' : 'on'}" data-sl="${i}" aria-label="Slide ${i + 1}"><i></i></button>`).join('')}</div>
           <div class="slides">${SLIDES.map((x, i) => `<div class="sl ${i ? '' : 'on'}"><h1>${x.h}</h1><p>${x.p}</p><div class="cta">${x.a.map(([h, t, c]) => `<a class="btn ${c} lg" href="${h}">${t}</a>`).join('')}</div></div>`).join('')}</div>
+          ${C.ca ? `<div class="hca"><span class="k">CA</span><span class="mono full" title="${C.ca}">${C.ca}</span><span class="mono sh" title="${C.ca}">${short(C.ca, 6, 6)}</span><button class="cp" data-copy="${C.ca}" aria-label="Copy the contract address">Copy</button></div>` : ''}
           <div class="stats">
             <div><span class="lbl">Pools</span><b data-k="pools">12</b></div>
             <div><span class="lbl">Locked</span><b data-k="locked">—</b></div>
@@ -597,6 +598,7 @@
     let rt = 'top';
     $$('[data-rt] button', rail).forEach((b) => b.addEventListener('click', () => { rt = b.dataset.t; $$('[data-rt] button', rail).forEach((x) => x.classList.toggle('on', x === b)); upd(); }));
     $$('[data-copy]', rail).forEach((b) => b.addEventListener('click', () => copy(b.dataset.copy, 'Contract address copied')));
+    $$('.hca [data-copy]', view).forEach((b) => b.addEventListener('click', () => copy(b.dataset.copy, 'Contract address copied')));
     const mountHero = () => window.CRATE3D && document.getElementById('hero3d') && window.CRATE3D.mount($('#hero3d'), { auto: true });
     if (window.CRATE3D) mountHero(); else addEventListener('crate3d-ready', mountHero, { once: true });
     // the carousel: real slides, real buttons, pauses on hover and when the tab is hidden

@@ -4,7 +4,7 @@ window.CRATE = {
   ticker: 'CRATE',
 
   // ---- set at launch -------------------------------------------------------
-  ca: null,          // $CRATE mint address (Token-2022)
+  ca: 'D3y6ZAkmiFSwWxcRJ5BrAnwcyXTyiB4CtG6RXnTCyqtJ', // $CRATE mint address
   x: null,           // https://x.com/<handle>
   operator: null,    // the wallet that holds the twelve Raydium Fee Key NFTs, harvests the fees, burns the $CRATE half and signs payout rounds
   exclude: [],       // extra wallets left out of payouts (team, CEX), besides pools and program accounts
