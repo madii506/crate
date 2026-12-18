@@ -1,6 +1,7 @@
 // CRATE payout engine. One file for the browser console and for the tests (Node): pass it @solana/web3.js.
 // snapshot -> plan (pro-rata, min bag, dust rolls over) -> transactions (ATA create-idempotent + transferChecked, memo, tag).
-// The pools collect every fee in the stock (Meteora DAMM v2, collect mode OnlyB), so a round only ever pays stock out.
+// The pools are Raydium CPMM pools whose LP is locked with Burn & Earn. A harvest comes out as both tokens of a pool:
+// the stock half is paid to holders here (buildRound); the $CRATE half is burned (buildBurn). Nothing else leaves the operator.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   else root.CratePayout = factory;
@@ -34,6 +35,16 @@
       keys: [
         { pubkey: pk(src), isSigner: false, isWritable: true }, { pubkey: pk(mint), isSigner: false, isWritable: false },
         { pubkey: pk(dst), isSigner: false, isWritable: true }, { pubkey: pk(owner), isSigner: true, isWritable: false }
+      ]
+    });
+  }
+  function burnChecked(account, mint, owner, amount, decimals, program) {
+    const data = new Uint8Array(10); data[0] = 15; data.set(u64(amount), 1); data[9] = decimals;
+    return new TransactionInstruction({
+      programId: pk(program), data,
+      keys: [
+        { pubkey: pk(account), isSigner: false, isWritable: true }, { pubkey: pk(mint), isSigner: false, isWritable: true },
+        { pubkey: pk(owner), isSigner: true, isWritable: false }
       ]
     });
   }
@@ -101,6 +112,19 @@
   }
 
 
+  // the $CRATE half of a harvest, burned from the operator's own token account: memo crate:burn:<round>, 0-lamport tag transfer
+  function buildBurn({ operator, mint, decimals, program, amount, round, tag, cuPrice = 20000 }) {
+    const op = pk(operator), m = pk(mint), prog = pk(program === 't22' ? TOKEN22 : program === 'spl' ? TOKEN : program);
+    const tx = new Transaction();
+    tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 60000 }));
+    if (cuPrice) tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: cuPrice }));
+    tx.add(memo(`crate:burn:${round}`, op));
+    if (tag) tx.add(SystemProgram.transfer({ fromPubkey: op, toPubkey: pk(tag), lamports: 0 }));
+    tx.add(burnChecked(ataOf(op, m, prog), m, op, amount, decimals, prog));
+    tx.feePayer = op;
+    return tx;
+  }
+
   // read a payout transaction (jsonParsed getTransaction) back into a ledger row
   function readPayout(tx, operator) {
     if (!tx || !tx.meta) return null;
@@ -124,5 +148,5 @@
     return { sig: tx.transaction.signatures[0], time: tx.blockTime, round, asset, batch, mint, paid, ok: !tx.meta.err };
   }
 
-  return { TOKEN, TOKEN22, ATA, MEMO, ataOf, createAtaIdempotent, transferChecked, memo, holdersFromAccounts, plan, buildRound, readPayout };
+  return { TOKEN, TOKEN22, ATA, MEMO, ataOf, createAtaIdempotent, transferChecked, burnChecked, memo, holdersFromAccounts, plan, buildRound, buildBurn, readPayout };
 });

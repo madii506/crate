@@ -108,10 +108,10 @@ function start(el, opts = {}) {
   const side = new THREE.MeshStandardMaterial({ color: ink ? 0x16100c : OR, roughness: ink ? 0.38 : 0.5, metalness: ink ? 0.15 : 0 });
   S.forEach((s, i) => {
     const a = (i / S.length) * Math.PI * 2;
-    const face = new THREE.MeshStandardMaterial({ map: tickerTex(s.sym), roughness: 0.5 });
+    const face = new THREE.MeshStandardMaterial({ map: tickerTex(s.sym), roughness: 0.5, emissive: 0x000000 });
     const m = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), [side, side, side, side, face, side]);
-    m.userData = { a, home: new THREE.Vector3(Math.cos(a) * R, Math.sin(i * 1.7) * 0.6, Math.sin(a) * R) };
-    m.scale.setScalar(0.001); scene.add(m); blocks.push(m);
+    m.userData = { a, home: new THREE.Vector3(Math.cos(a) * R, Math.sin(i * 1.7) * 0.6, Math.sin(a) * R), face, hopAt: 0, sym: s.sym, host };
+    m.scale.setScalar(0.001); scene.add(m); blocks.push(m); TICK.push(m);
     const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), m.userData.home]);
     const ln = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })); scene.add(ln); lines.push(ln);
   });
@@ -165,7 +165,10 @@ function start(el, opts = {}) {
       b.scale.setScalar(Math.max(0.001, k));
       const h = b.userData.home; const orbit = time * 0.12 * (reduce ? 0 : 1);
       const a = b.userData.a + orbit; const x = Math.cos(a) * R, z = Math.sin(a) * R;
-      b.position.set(x * k, (h.y + Math.sin(time * 1.3 + i) * 0.12) * k, z * k);
+      // a live price tick: the block hops once and its face glows green (up) or orange-red (down), fading over 1.6 s
+      const ud = b.userData, age = (performance.now() - ud.hopAt) / 1600, hop = ud.hopAt && age < 1 ? Math.sin(Math.min(1, age * 2.2) * Math.PI) * (1 - age) : 0;
+      ud.face.emissiveIntensity = ud.hopAt && age < 1 ? (1 - age) * 0.55 : 0;
+      b.position.set(x * k, (h.y + Math.sin(time * 1.3 + i) * 0.12 + hop * 0.55) * k, z * k);
       b.lookAt(cam.position.x, b.position.y, cam.position.z);
       const ln = lines[i]; const p = ln.geometry.attributes.position; p.setXYZ(1, b.position.x, b.position.y, b.position.z); p.needsUpdate = true;
       ln.material.opacity = 0.35 * ease(range(s, 1.3, 1.9));
@@ -203,5 +206,10 @@ function start(el, opts = {}) {
   frame();
 }
 
-window.CRATE3D = { mount: (el, opts) => { const run = () => start(el, opts); if (document.fonts && document.fonts.ready) document.fonts.ready.then(run); else run(); } };
+let TICK = []; // blocks of every mounted scene, for live ticks
+window.CRATE3D = {
+  mount: (el, opts) => { const run = () => start(el, opts); if (document.fonts && document.fonts.ready) document.fonts.ready.then(run); else run(); },
+  // a stock's price just moved: its block hops (up) or dips its glow (down)
+  tick: (sym, up) => { TICK = TICK.filter((b) => b.userData.host.isConnected); for (const b of TICK) if (b.userData.sym === sym) { b.userData.hopAt = performance.now(); b.userData.face.emissive.setHex(up ? 0x3ddc97 : 0xff7a59); } }
+};
 window.dispatchEvent(new Event('crate3d-ready'));

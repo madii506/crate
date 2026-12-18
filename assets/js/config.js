@@ -6,36 +6,38 @@ window.CRATE = {
   // ---- set at launch -------------------------------------------------------
   ca: null,          // $CRATE mint address (Token-2022)
   x: null,           // https://x.com/<handle>
-  operator: null,    // the wallet that owns the locked Meteora positions, claims the fees and signs payout rounds
+  operator: null,    // the wallet that holds the twelve Raydium Fee Key NFTs, harvests the fees, burns the $CRATE half and signs payout rounds
   exclude: [],       // extra wallets left out of payouts (team, CEX), besides pools and program accounts
 
   // ---- rules ---------------------------------------------------------------
   supply: 1000000000,  // 1B, fixed: mint and freeze authority removed at launch
-  feePct: 1,           // base fee of every CRATE / stock pool, % per swap (Meteora DAMM v2, set at pool creation)
-  meteoraPct: 20,      // Meteora's protocol share of every fee, % (the other 80% belongs to the locked position)
-  collectMode: 1,      // DAMM v2 collect_fee_mode 1 = "OnlyB": every fee is collected in the stock (token B)
+  feePct: 1,           // swap fee of every CRATE / stock pool, % (Raydium CPMM fee tier 1%, AmmConfig index 1, fixed for the pool's life)
+  rayPct: 16,          // Raydium's share of every fee, %: 12% RAY buybacks + 4% treasury (docs.raydium.io, protocol fees)
+  lpPct: 84,           // the rest stays in the pool for its LP, which is locked with Burn & Earn: the Fee Key claims it
   minHold: 500000,     // $CRATE needed at the snapshot to be paid (0.05% of supply)
   dustUsd: 0.25,       // a share worth less than this rolls into the next round
   perTx: 7,            // wallets paid per transaction
+  confirmMs: 75000,    // how long the console waits for one confirmation before it stops and offers Resume
 
   // every payout transaction sends 0 SOL to this address, so the ledger can find all of them; nobody holds its key
   tag: 'Hb5r1hKshhRsK7pCEa2M32MLHqcudBXTP5YBcBz8jMZo',
 
   // ---- the crate: twelve AI giants, each one a tokenized share (xStocks by Backed, 1:1, Token-2022) --------------
-  // mints read from Jupiter (verified) on 17 Dec 2026; every one has a Meteora DAMM v2 token badge, checked on chain the same day
+  // mints read from Jupiter (verified) on 17 Dec 2026. badge = the account Raydium's CPMM program keeps for each Token-2022
+  // mint it accepts (seed "support_mint" + mint); all twelve were found on chain, owned by the CPMM program, the same day
   stocks: [
-    { sym: 'NVDAx',  co: 'NVIDIA',    tk: 'NVDA',  mint: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh', badge: 'HoeLtVnW6oWdhJCQrWDTwLSitWmUaR3bszz79ExYQPEM', role: 'Makes the GPUs most AI is trained on' },
-    { sym: 'MSFTx',  co: 'Microsoft', tk: 'MSFT',  mint: 'XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX', badge: 'BxkUcERBcDPsYWphtUPySg2D48rv2nGCKeNDC63EzoFo', role: 'Azure, Copilot and the biggest backer of OpenAI' },
-    { sym: 'GOOGLx', co: 'Alphabet',  tk: 'GOOGL', mint: 'XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN', badge: '93JXsNJZfShV6Q9R4ckDxmQq6qpUx5ToGndDgwBbYb1z', role: 'Gemini models, TPU chips and Google Cloud' },
-    { sym: 'METAx',  co: 'Meta',      tk: 'META',  mint: 'Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu', badge: '87TD94e4JeQKvRhU9Ydw3KEfM6btqQScpxfrXW3bZxYq', role: 'Llama models and AI across its apps' },
-    { sym: 'AMZNx',  co: 'Amazon',    tk: 'AMZN',  mint: 'Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg', badge: 'HGeb374TXgt2m78HQTK9orhgT17D7jnmoUxCrGDvBMLM', role: 'AWS cloud and its own Trainium chips' },
-    { sym: 'AVGOx',  co: 'Broadcom',  tk: 'AVGO',  mint: 'XsgSaSvNSqLTtFuyWPBhK9196Xb9Bbdyjj4fH3cPJGo', badge: '3AiHxZXp1hDAG8xsvrXTc6daVjQVwm7iKtXF5Mj73udo', role: 'Custom AI chips and data-center networking' },
-    { sym: 'AMDx',   co: 'AMD',       tk: 'AMD',   mint: 'XsXcJ6GZ9kVnjqGsjBnktRcuwMBmvKWh8S93RefZ1rF', badge: '9HxTUTwbBi9APKQSmF5rXb7jyBjCZmCHEJLGmNANjkfb', role: 'Instinct GPUs for AI data centers' },
-    { sym: 'TSMx',   co: 'TSMC',      tk: 'TSM',   mint: 'XsafvsGtzFqqHgTnA3aPC83EAMkacU5mcGtcSayhpVV', badge: '8vbgrPfmYWAbnPUaa6DPncJ2fW22kvnYtsdeYKpDmJz5', role: 'Manufactures the most advanced AI chips' },
-    { sym: 'ORCLx',  co: 'Oracle',    tk: 'ORCL',  mint: 'XsjFwUPiLofddX5cWFHW35GCbXcSu1BCUGfxoQAQjeL', badge: 'FPe4QXWmwzXV23go1EqYyS2R672VekESwXmbq8HUxfqZ', role: 'Cloud capacity for the big AI labs' },
-    { sym: 'PLTRx',  co: 'Palantir',  tk: 'PLTR',  mint: 'XsoBhf2ufR8fTyNSjqfU71DYGaE6Z3SUGAidpzriAA4', badge: 'H9MGMMLL5vCg3FGNuqN9GkgReSWjpHjiCjMhVvPXYEdi', role: 'AI platforms for governments and companies' },
-    { sym: 'AAPLx',  co: 'Apple',     tk: 'AAPL',  mint: 'XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp', badge: 'EaUAddhc1bxEDMATBqrQbvFzaqFa9sZoUdCu4JRUachg', role: 'Apple Intelligence on its devices' },
-    { sym: 'TSLAx',  co: 'Tesla',     tk: 'TSLA',  mint: 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB', badge: '7ASqdXfFrSgVDwQGn7dLi3zGvNyiRJohmdJjTJmpvL5Y', role: 'Self-driving and Optimus robots' }
+    { sym: 'NVDAx',  co: 'NVIDIA',    tk: 'NVDA',  mint: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh', badge: '28cNYLNmdvbAKnhh4ktwsGrHRpPv3oTbGP2zKmBJy386', role: 'Makes the GPUs most AI is trained on' },
+    { sym: 'MSFTx',  co: 'Microsoft', tk: 'MSFT',  mint: 'XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX', badge: 'AHkKvrCyBs3HHWiYGFhzDZ3sDXsfsdL9myDLrEgG63ft', role: 'Azure, Copilot and the biggest backer of OpenAI' },
+    { sym: 'GOOGLx', co: 'Alphabet',  tk: 'GOOGL', mint: 'XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN', badge: '9nktsHqoqSmJZXHkRMj93Hikx7np7Va3X33HYUNbYZBM', role: 'Gemini models, TPU chips and Google Cloud' },
+    { sym: 'METAx',  co: 'Meta',      tk: 'META',  mint: 'Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu', badge: '552yWw64RKV455CK8uJ9rVby4STHx3xr4USqGVkNzyEN', role: 'Llama models and AI across its apps' },
+    { sym: 'AMZNx',  co: 'Amazon',    tk: 'AMZN',  mint: 'Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg', badge: '2wNRfnFfAnboLd3ho2qhWhVEHeDwBoSN4nF48V4iDsJ5', role: 'AWS cloud and its own Trainium chips' },
+    { sym: 'AVGOx',  co: 'Broadcom',  tk: 'AVGO',  mint: 'XsgSaSvNSqLTtFuyWPBhK9196Xb9Bbdyjj4fH3cPJGo', badge: '5ZcELeRgaEv7C9uUS4shHQnjGdV9ReFS2Ydjg4Xvenoc', role: 'Custom AI chips and data-center networking' },
+    { sym: 'AMDx',   co: 'AMD',       tk: 'AMD',   mint: 'XsXcJ6GZ9kVnjqGsjBnktRcuwMBmvKWh8S93RefZ1rF', badge: '9RQdeh5bRNdWw6kAJxPeTTsW5zyirgSYjKD6qVygbRdu', role: 'Instinct GPUs for AI data centers' },
+    { sym: 'TSMx',   co: 'TSMC',      tk: 'TSM',   mint: 'XsafvsGtzFqqHgTnA3aPC83EAMkacU5mcGtcSayhpVV', badge: 'BXjYgdngoNB8t69UuYjNkgnmCNpPrDy2AuYSdk2mR2Re', role: 'Manufactures the most advanced AI chips' },
+    { sym: 'ORCLx',  co: 'Oracle',    tk: 'ORCL',  mint: 'XsjFwUPiLofddX5cWFHW35GCbXcSu1BCUGfxoQAQjeL', badge: '9JQoYjd7sFb4F3pCA32EXGNTVvUkg8NxVGdMfKv8RFKy', role: 'Cloud capacity for the big AI labs' },
+    { sym: 'PLTRx',  co: 'Palantir',  tk: 'PLTR',  mint: 'XsoBhf2ufR8fTyNSjqfU71DYGaE6Z3SUGAidpzriAA4', badge: 'DHNpgQu5YLE9XyG1KXnWMdwxYwEWmgFe9JcavLssg3nP', role: 'AI platforms for governments and companies' },
+    { sym: 'AAPLx',  co: 'Apple',     tk: 'AAPL',  mint: 'XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp', badge: '5n2VQhaCpZ2E5XJmbnxsXm4gVu2DsoLMuP6huY2nND8M', role: 'Apple Intelligence on its devices' },
+    { sym: 'TSLAx',  co: 'Tesla',     tk: 'TSLA',  mint: 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB', badge: 'Hw2NepTbWdZC12qi6o1Nf616X9ec7x6aTznQd8yTCm6u', role: 'Self-driving and Optimus robots' }
   ],
   stockDecimals: 8,
 
@@ -60,7 +62,9 @@ window.CRATE = {
 
   // ---- chain + data ----------------------------------------------------------
   programs: {
-    dammV2: 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG',
+    cpmm: 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C',      // Raydium CPMM (CP-Swap); Jupiter calls it "Raydium CP"
+    lock: 'LockrWmn6K5twhz3y9w1dQERbmgSaRkfnTeTKbpofwE',      // Raydium Lock LP: Burn & Earn, issues the Fee Key NFT
+    cpmmConfig: 'G95xxie3XbkCqtE39GgQ9Ggc7xBC8Uceve7HFDEFApkc', // CPMM AmmConfig index 1: 1% trade fee, 12% protocol, 4% fund
     token22: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
     token: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
   },
@@ -70,15 +74,22 @@ window.CRATE = {
     tokens: 'https://lite-api.jup.ag/tokens/v2/search?query=',
     quote: 'https://lite-api.jup.ag/swap/v1/quote',
     pairs: 'https://api.dexscreener.com/token-pairs/v1/solana/',
-    meteora: 'https://damm-v2.datapi.meteora.ag/pools/'
+    raydium: 'https://api-v3.raydium.io'
   },
   links: {
-    buy: (ca) => 'https://jup.ag/swap/SOL-' + ca,
+    buy: (ca) => 'https://raydium.io/swap/?inputMint=sol&outputMint=' + ca,
     chart: (ca) => 'https://dexscreener.com/solana/' + ca,
     solscan: (a) => 'https://solscan.io/account/' + a,
     tx: (s) => 'https://solscan.io/tx/' + s,
     token: (a) => 'https://solscan.io/token/' + a,
-    meteora: (pool) => 'https://app.meteora.ag/dammv2/' + pool
+    raydium: (mint) => 'https://raydium.io/liquidity-pools/?token=' + mint,
+    portfolio: 'https://raydium.io/portfolio/'
+  },
+  refs: {
+    raydiumPost: 'https://x.com/Raydium/status/2133674873214177371',
+    thestreet: 'https://www.thestreet.com/crypto/markets/raydium-executive-says-pairing-meme-coins-with-tokenized-stocks-brought-wall-street-to-traders-without-brokerage-accounts',
+    rayFees: 'https://docs.raydium.io/raydium/protocol/protocol-fees',
+    burnEarn: 'https://docs.raydium.io/raydium/burn-and-earn'
   },
   sol: 'So11111111111111111111111111111111111111112',
   usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'

@@ -1,5 +1,5 @@
 // CRATE live reads. Everything comes from public endpoints in the visitor's browser:
-// Jupiter (prices, token stats, quotes), Solana RPC (badges, mint, balances, ledger), Dexscreener (pool discovery), Meteora (pool state).
+// Jupiter (prices, token stats, quotes, charts), Solana RPC (Raydium approvals, mint, balances, ledger), Raydium's API (pools).
 (function () {
   const C = window.CRATE;
   const bySym = Object.fromEntries(C.stocks.map((s) => [s.sym, s]));
@@ -70,11 +70,28 @@
     return out;
   }
 
-  // ---- Meteora token badges: the account DAMM v2 requires before a Token-2022 stock can be paired -------------------
+  // ---- Raydium CPMM approvals: the account the CPMM program keeps for each Token-2022 mint it accepts ("support_mint" + mint) ----
   async function badges() {
     const v = await multiple(C.stocks.map((s) => s.badge));
     const out = {};
-    C.stocks.forEach((s, i) => { out[s.sym] = !!(v[i] && v[i].owner === C.programs.dammV2); });
+    C.stocks.forEach((s, i) => { out[s.sym] = !!(v[i] && v[i].owner === C.programs.cpmm); });
+    return out;
+  }
+
+  // ---- each stock on Raydium today: its pools there (all types), the value in them and their 24h volume ------------
+  const RAY = C.api.raydium;
+  const rayPools = (mint, type = 'all', size = 100) => getJSON(`${RAY}/pools/info/mint?mint1=${mint}&poolType=${type}&poolSortField=liquidity&sortType=desc&pageSize=${size}&page=1`, {}, 2).then((j) => (j && j.data) || { data: [] });
+  async function rayMarkets() {
+    const c = cget('ray2', 600e3); if (c) return c;
+    const out = {};
+    await Promise.all(C.stocks.map(async (s, i) => {
+      await sleep(i * 60);
+      try {
+        const d = await rayPools(s.mint); const list = d.data || [];
+        out[s.sym] = { pools: list.length, more: !!d.hasNextPage, cpmm: list.filter((p) => p.programId === C.programs.cpmm).length, tvl: list.reduce((a, p) => a + (p.tvl || 0), 0), vol24: list.reduce((a, p) => a + ((p.day && p.day.volume) || 0), 0), top: list[0] ? { id: list[0].id, pair: (list[0].mintA.symbol || '?') + ' / ' + (list[0].mintB.symbol || '?'), tvl: list[0].tvl, type: list[0].type, prog: list[0].programId } : null };
+      } catch (e) {}
+    }));
+    if (Object.keys(out).length) cset('ray2', out);
     return out;
   }
 
@@ -126,16 +143,16 @@
     return gtp;
   }
   const TF = { '1d': ['minute', 15, 96, 180e3], '7d': ['hour', 1, 168, 900e3], '30d': ['hour', 4, 180, 1800e3], '90d': ['day', 1, 90, 3600e3] };
-  // first choice: this site's own /api/candles, one cached answer with all twelve series (see api/candles.js)
-  const apiMemo = {};
-  function apiSeries(tf) {
-    const c = cget('api:' + tf, TF[tf][3]); if (c) return Promise.resolve(c);
-    if (!apiMemo[tf]) apiMemo[tf] = getJSON('/api/candles?tf=' + tf, { timeout: 65000 }, 1).then((j) => { if (!j || !j.series) throw new Error('no series'); cset('api:' + tf, j.series); return j.series; }).catch((e) => { setTimeout(() => { delete apiMemo[tf]; }, 30000); throw e; });
-    return apiMemo[tf];
+  // first choice: Jupiter's own chart data for the token (USD), all twelve at once, no key needed
+  const JTF = { '1d': ['15_MINUTE', 96], '7d': ['1_HOUR', 168], '30d': ['4_HOUR', 180], '90d': ['1_DAY', 90] };
+  async function jupHistory(sym, tf) {
+    const [iv, n] = JTF[tf];
+    const j = await getJSON(`https://datapi.jup.ag/v2/charts/${bySym[sym].mint}?interval=${iv}&to=${Date.now()}&candles=${n}&type=price&quote=usd`, {}, 2);
+    return ((j && j.candles) || []).map((x) => [x.time, Number(x.close)]).filter((x) => x[1] > 0).sort((a, b) => a[0] - b[0]);
   }
   async function history(sym, tf = '7d', prio = false) {
     const key = 'h:' + sym + ':' + tf, spec = TF[tf]; const c = cget(key, spec[3]); if (c) return c;
-    try { const all = await apiSeries(tf); if (all[sym] && all[sym].length > 1) { cset(key, all[sym]); return all[sym]; } } catch (e) {}
+    try { const pts = await jupHistory(sym, tf); if (pts.length > 1) { cset(key, pts); return pts; } } catch (e) {}
     // fallback: straight to GeckoTerminal from this browser, paced
     const pools = await gtPools(); const pool = pools[sym]; if (!pool) throw new Error('no Solana pool listed for ' + sym);
     const j = await gtFetch(`${GT}/pools/${pool}/ohlcv/${spec[0]}?aggregate=${spec[1]}&limit=${spec[2]}&currency=usd&token=${bySym[sym].mint}`, prio);
@@ -158,31 +175,37 @@
     };
   }
 
-  // ---- the pools: every CRATE / stock pool on Meteora DAMM v2, found through Dexscreener, state from Meteora --------
+  // ---- the pools: every CRATE / stock pool on Raydium CPMM, read from Raydium's API (Dexscreener if that is down) --------
+  // fees24/7/30 = what the locked LP earned (the trade fee minus Raydium's 12% + 4%); locked = LP burned or locked, as Raydium reports it
   async function pools() {
     if (!C.ca) return null;
-    const list = await getJSON(C.api.pairs + C.ca);
     const found = {};
-    for (const p of list || []) {
-      if (p.dexId !== 'meteora' || !(p.labels || []).includes('DYN2')) continue;
-      const other = p.baseToken.address === C.ca ? p.quoteToken.address : p.baseToken.address;
-      const s = byMint[other]; if (!s) continue;
-      const cur = found[s.sym];
-      if (!cur || (p.liquidity && p.liquidity.usd || 0) > cur.liqUsd) found[s.sym] = { pool: p.pairAddress, liqUsd: (p.liquidity && p.liquidity.usd) || 0, vol24: (p.volume && p.volume.h24) || 0, tx24: p.txns && p.txns.h24 ? p.txns.h24.buys + p.txns.h24.sells : 0 };
+    try {
+      const d = await rayPools(C.ca, 'standard');
+      for (const p of d.data || []) {
+        if (p.programId !== C.programs.cpmm) continue;
+        const other = p.mintA.address === C.ca ? p.mintB.address : p.mintA.address;
+        const s = byMint[other]; if (!s) continue;
+        if (found[s.sym] && found[s.sym].tvl >= (p.tvl || 0)) continue;
+        const cfg = p.config || {}; const cut = ((cfg.protocolFeeRate || 0) + (cfg.fundFeeRate || 0)) / 1e6; const lp = 1 - cut;
+        const fee = (k) => (p[k] && p[k].volumeFee != null ? p[k].volumeFee * lp : null);
+        found[s.sym] = {
+          pool: p.id, tvl: p.tvl, locked: p.burnPercent != null ? Math.min(1, p.burnPercent / 100) : null,
+          vol24: p.day && p.day.volume, fees24: fee('day'), fees7: fee('week'), fees30: fee('month'),
+          feePct: cfg.tradeFeeRate != null ? cfg.tradeFeeRate / 1e4 : p.feeRate * 100, rayPct: Math.round(cut * 100), cfg: cfg.id,
+          lpMint: p.lpMint && p.lpMint.address, stockSide: p.mintA.address === C.ca ? p.mintAmountB : p.mintAmountA, open: p.openTime
+        };
+      }
+    } catch (e) {
+      const list = await getJSON(C.api.pairs + C.ca);
+      for (const p of list || []) {
+        if (p.dexId !== 'raydium' || !(p.labels || []).includes('CPMM')) continue;
+        const other = p.baseToken.address === C.ca ? p.quoteToken.address : p.baseToken.address;
+        const s = byMint[other]; if (!s) continue;
+        const tvl = (p.liquidity && p.liquidity.usd) || 0;
+        if (!found[s.sym] || tvl > found[s.sym].tvl) found[s.sym] = { pool: p.pairAddress, tvl, vol24: (p.volume && p.volume.h24) || 0, locked: null, fees24: null, feePct: null, rayPct: null, src: 'dexscreener' };
+      }
     }
-    const syms = Object.keys(found);
-    await Promise.all(syms.map(async (sym, i) => {
-      await sleep(i * 120);
-      try {
-        const m = await getJSON(C.api.meteora + found[sym].pool);
-        const cfg = m.pool_config || {};
-        Object.assign(found[sym], {
-          tvl: m.tvl, locked: m.tvl > 0 ? Math.min(1, (m.permanent_lock_liquidity || 0) / m.tvl) : null,
-          fees24: m.fees && m.fees['24h'], vol24m: m.volume && m.volume['24h'], feesAll: m.cumulative_metrics && m.cumulative_metrics.fees,
-          baseFee: cfg.base_fee_pct, protocolFee: cfg.protocol_fee_pct, collect: cfg.collect_fee_mode
-        });
-      } catch (e) { found[sym].err = e.message; }
-    }));
     return found;
   }
 
@@ -201,25 +224,28 @@
     return { tokens: out, sol: (sol && sol.value || 0) / 1e9 };
   }
 
-  // ---- the payout ledger: every round signed by the operator that touches the tag address -------------------------
+  // ---- the ledger: every payout round and every burn signed by the operator that touches the tag address --------------
+  // payouts come back as rows; burns of the $CRATE half are listed on rows.burns (memo crate:burn:<round>)
   async function ledger(limit = 60) {
     const sigs = await rpc('getSignaturesForAddress', [C.tag, { limit }]);
-    const rows = [];
+    const rows = [], burnRows = [];
     for (const s of sigs || []) {
       if (s.err) continue;
       const memo = s.memo || '';
       const m = /crate:pay:(\d+):([A-Za-z]+):(\d+\/\d+)/.exec(memo);
-      if (!m) continue;
-      rows.push({ sig: s.signature, time: s.blockTime, round: +m[1], asset: m[2], part: m[3] });
+      if (m) { rows.push({ sig: s.signature, time: s.blockTime, round: +m[1], asset: m[2], part: m[3] }); continue; }
+      const b = /crate:burn:(\d+)/.exec(memo);
+      if (b) burnRows.push({ sig: s.signature, time: s.blockTime, round: +b[1] });
     }
-    // only rounds the operator signed count; before the operator is published nothing can be checked, so nothing is listed
-    if (!C.operator) return [];
-    const checked = [];
+    // only what the operator signed counts; before the operator is published nothing can be checked, so nothing is listed
+    const checked = []; checked.burns = [];
+    if (!C.operator) return checked;
+    const read = (sig) => rpc('getTransaction', [sig, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
+    const byOperator = (tx) => { const signer = tx && tx.transaction.message.accountKeys.find((k) => k.signer); return !!(signer && signer.pubkey === C.operator); };
     for (const r of rows.slice(0, 30)) {
       try {
-        const tx = await rpc('getTransaction', [r.sig, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 }]);
-        const signer = tx && tx.transaction.message.accountKeys.find((k) => k.signer);
-        if (signer && (signer.pubkey === C.operator)) {
+        const tx = await read(r.sig);
+        if (byOperator(tx)) {
           let paid = 0, wallets = 0; const to = [];
           const pre = new Map((tx.meta.preTokenBalances || []).map((b) => [b.accountIndex, b]));
           for (const b of tx.meta.postTokenBalances || []) {
@@ -230,6 +256,20 @@
           }
           checked.push({ ...r, paid, wallets, to });
         }
+      } catch (e) {}
+    }
+    for (const r of burnRows.slice(0, 20)) {
+      try {
+        const tx = await read(r.sig);
+        if (!byOperator(tx)) continue;
+        const pre = new Map((tx.meta.preTokenBalances || []).map((b) => [b.accountIndex, b]));
+        let burned = 0;
+        for (const b of tx.meta.postTokenBalances || []) {
+          if (b.owner !== C.operator || b.mint !== C.ca) continue;
+          const a0 = pre.get(b.accountIndex) ? Number(pre.get(b.accountIndex).uiTokenAmount.uiAmount || 0) : 0;
+          burned += Math.max(0, a0 - Number(b.uiTokenAmount.uiAmount || 0));
+        }
+        checked.burns.push({ ...r, burned });
       } catch (e) {}
     }
     return checked;
@@ -249,5 +289,5 @@
     try { const j = await getJSON(C.api.tokens + C.ca); const t = (j || [])[0]; return t ? { usd: t.usdPrice, mcap: t.mcap, holders: t.holderCount, liq: t.liquidity, ch: t.stats24h && t.stats24h.priceChange } : null; } catch (e) { return null; }
   }
 
-  window.LIVE = { rpc, multiple, prices, stats, badges, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, gtPools, history, gtQueued, bySym, byMint, getJSON };
+  window.LIVE = { rpc, multiple, prices, stats, badges, rayMarkets, mintExt, mintInfo, pools, walletBalances, ledger, quote, cratePrice, gtPools, history, gtQueued, bySym, byMint, getJSON };
 })();
