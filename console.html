@@ -66,7 +66,7 @@
 
 <main class="main"><div class="con">
   <h1 class="h1">Console</h1>
-  <p class="lead">For the operator wallet only. Claim each pool's fees on Meteora, then pay one stock at a time. Everything below is signed in your own wallet; this page never holds a key.</p>
+  <p class="lead">For the operator wallet only. Harvest each pool's fees on Raydium, burn the $CRATE half, then pay the stock half one stock at a time. Everything below is signed in your own wallet; this page never holds a key.</p>
 
   <section class="blk">
     <h2><span>0</span>Setup</h2>
@@ -77,19 +77,26 @@
   </section>
 
   <section class="blk">
-    <h2><span>1</span>Claim fees on Meteora</h2>
-    <p>Each pool's locked position keeps earning. Open each pool, connect the operator wallet and claim: the fees arrive in the stock only (collect mode "quote only").</p>
+    <h2><span>1</span>Harvest fees on Raydium</h2>
+    <p>Each pool's LP is locked with Burn &amp; Earn and its Fee Key NFT sits in the operator wallet. Open Raydium's Portfolio with that wallet and claim each locked position. A harvest pays out <b>both tokens</b> of the pool, the stock and $CRATE, worth about the same.</p>
     <div class="pools" id="cPools" style="margin-top:10px"></div>
   </section>
 
   <section class="blk">
-    <h2><span>2</span>Snapshot holders</h2>
+    <h2><span>2</span>Burn the $CRATE half</h2>
+    <p>The operator holds no $CRATE of its own, so whatever $CRATE is in this wallet came from harvests and is burned. Supply goes down for every holder. The burn carries the memo crate:burn and shows in the public ledger.</p>
+    <div class="row"><input id="cBurnAmt" type="number" min="0" step="any" placeholder="$CRATE to burn"><input id="cBurnRound" type="number" min="1" step="1" placeholder="Round no." style="flex:0 0 140px"><button class="btn o" id="cBurn" disabled>Burn</button></div>
+    <p id="cBurnInfo" class="muted" style="margin-top:10px">Connect the operator wallet to see its $CRATE.</p>
+  </section>
+
+  <section class="blk">
+    <h2><span>3</span>Snapshot holders</h2>
     <p>Reads every $CRATE account. Pools, program accounts, the operator and bags under the minimum are left out when you plan.</p>
     <div class="row"><button class="btn w" id="cSnap">Take snapshot</button><span id="cSnapInfo" class="muted">No snapshot yet.</span></div>
   </section>
 
   <section class="blk">
-    <h2><span>3</span>Plan a round</h2>
+    <h2><span>4</span>Plan a round</h2>
     <div class="row"><select id="cAsset" aria-label="Stock"></select><input id="cAmt" type="number" min="0" step="any" placeholder="Amount of the stock to pay out"><input id="cRound" type="number" min="1" step="1" placeholder="Round no." style="flex:0 0 140px"></div>
     <p id="cBal" class="muted" style="margin-top:10px">Connect to see the operator's balance.</p>
     <div class="hold" id="cHold"></div>
@@ -98,7 +105,7 @@
   </section>
 
   <section class="blk">
-    <h2><span>4</span>Sign and send</h2>
+    <h2><span>5</span>Sign and send</h2>
     <p>Signed in batches of 8, confirmed one by one. If anything stops, press again: it resumes where it stopped and nobody is paid twice.</p>
     <div class="row"><button class="btn o" id="cPay" disabled>Sign and send</button></div>
     <div class="log" id="cLog"></div>
@@ -108,7 +115,8 @@
 <footer class="status" aria-label="Status">
   <span class="live"><i class="dot"></i>Live</span>
   <span class="hide-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>Solana mainnet</span>
-  <a href="/docs#locked" class="hide-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Liquidity locked</a>
+  <a href="/docs#locked" class="hide-s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>LP locked on Raydium</a>
+  <a href="/docs#raydium" class="hide-s hide-m">On Raydium</a>
   <a href="/docs#pairing" class="hide-s hide-m">Pairing</a>
   <a href="/docs#split-buys" class="hide-s hide-m">Split buys</a>
   <a href="/docs#payouts">How payouts work</a>
